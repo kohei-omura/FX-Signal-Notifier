@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29 10:31 JST",
+  "generated_at": "2026-11-29 12:03 JST",
   "note": "1日1回の長期検証。status.json の統計（直近8日）より母数が多い。",
   "modes": {
     "scalp": {
@@ -2797,7 +2797,8 @@
           },
           "mtf_blocked": 1056
         }
-      }
+      },
+      "generated_at": "2026-11-29 10:31 JST"
     },
     "day": {
       "days": 365,
@@ -7701,7 +7702,8 @@
           },
           "mtf_blocked": 91
         }
-      }
+      },
+      "generated_at": "2026-11-29 10:31 JST"
     },
     "swing": {
       "days": 365,
@@ -12560,7 +12562,8 @@
           },
           "mtf_blocked": null
         }
-      }
+      },
+      "generated_at": "2026-11-29 10:31 JST"
     },
     "mtf": {
       "days": 365,
@@ -17281,11 +17284,211 @@
           },
           "mtf_blocked": null
         }
+      },
+      "generated_at": "2026-11-29 10:31 JST"
+    }
+  },
+  "long": {
+    "mtf": {
+      "generated_at": "2026-11-29 12:21 JST",
+      "days": 1095,
+      "days_covered": 777,
+      "years_covered": 2.98,
+      "policy": "advice",
+      "rule": "全期間の95%区間が0の片側に収まり、前半・後半の平均も同じ向きの時だけ確定",
+      "all": {
+        "n": 2084,
+        "winrate": 45,
+        "avg_r": -0.005,
+        "avg_r_gross": 0.02,
+        "cost_r": 0.024,
+        "sd": 1.1735,
+        "ci_lo": -0.055,
+        "ci_hi": 0.045
+      },
+      "first_half": {
+        "n": 1023,
+        "winrate": 43,
+        "avg_r": -0.061,
+        "avg_r_gross": -0.04,
+        "cost_r": 0.021,
+        "sd": 1.1529,
+        "ci_lo": -0.132,
+        "ci_hi": 0.01
+      },
+      "second_half": {
+        "n": 1061,
+        "winrate": 47,
+        "avg_r": 0.049,
+        "avg_r_gross": 0.076,
+        "cost_r": 0.028,
+        "sd": 1.191,
+        "ci_lo": -0.023,
+        "ci_hi": 0.12
+      },
+      "verdict": "und",
+      "symbols": {
+        "USD_JPY": {
+          "all": {
+            "n": 538,
+            "winrate": 45,
+            "avg_r": 0.01,
+            "avg_r_gross": 0.021,
+            "cost_r": 0.011,
+            "sd": 1.1756,
+            "ci_lo": -0.09,
+            "ci_hi": 0.109,
+            "payoff": 1.28,
+            "pf": 1.04
+          },
+          "first_half": {
+            "n": 262,
+            "winrate": 42,
+            "avg_r": -0.07,
+            "avg_r_gross": -0.06,
+            "cost_r": 0.01,
+            "sd": 1.1498,
+            "ci_lo": -0.209,
+            "ci_hi": 0.069,
+            "payoff": 1.24,
+            "pf": 0.9
+          },
+          "second_half": {
+            "n": 276,
+            "winrate": 47,
+            "avg_r": 0.085,
+            "avg_r_gross": 0.098,
+            "cost_r": 0.012,
+            "sd": 1.1967,
+            "ci_lo": -0.056,
+            "ci_hi": 0.227,
+            "payoff": 1.31,
+            "pf": 1.19
+          },
+          "verdict": "und"
+        },
+        "EUR_JPY": {
+          "all": {
+            "n": 502,
+            "winrate": 44,
+            "avg_r": -0.019,
+            "avg_r_gross": 0.001,
+            "cost_r": 0.02,
+            "sd": 1.1746,
+            "ci_lo": -0.122,
+            "ci_hi": 0.083,
+            "payoff": 1.27,
+            "pf": 1.0
+          },
+          "first_half": {
+            "n": 249,
+            "winrate": 43,
+            "avg_r": -0.034,
+            "avg_r_gross": -0.017,
+            "cost_r": 0.017,
+            "sd": 1.177,
+            "ci_lo": -0.18,
+            "ci_hi": 0.112,
+            "payoff": 1.29,
+            "pf": 0.97
+          },
+          "second_half": {
+            "n": 253,
+            "winrate": 45,
+            "avg_r": -0.005,
+            "avg_r_gross": 0.018,
+            "cost_r": 0.023,
+            "sd": 1.1744,
+            "ci_lo": -0.149,
+            "ci_hi": 0.14,
+            "payoff": 1.26,
+            "pf": 1.03
+          },
+          "verdict": "und"
+        },
+        "GBP_JPY": {
+          "all": {
+            "n": 500,
+            "winrate": 47,
+            "avg_r": 0.045,
+            "avg_r_gross": 0.081,
+            "cost_r": 0.035,
+            "sd": 1.1843,
+            "ci_lo": -0.059,
+            "ci_hi": 0.149,
+            "payoff": 1.29,
+            "pf": 1.15
+          },
+          "first_half": {
+            "n": 250,
+            "winrate": 45,
+            "avg_r": -0.016,
+            "avg_r_gross": 0.014,
+            "cost_r": 0.03,
+            "sd": 1.1731,
+            "ci_lo": -0.161,
+            "ci_hi": 0.13,
+            "payoff": 1.26,
+            "pf": 1.03
+          },
+          "second_half": {
+            "n": 250,
+            "winrate": 50,
+            "avg_r": 0.106,
+            "avg_r_gross": 0.147,
+            "cost_r": 0.041,
+            "sd": 1.1946,
+            "ci_lo": -0.042,
+            "ci_hi": 0.254,
+            "payoff": 1.31,
+            "pf": 1.29
+          },
+          "verdict": "und"
+        },
+        "AUD_JPY": {
+          "all": {
+            "n": 544,
+            "winrate": 43,
+            "avg_r": -0.053,
+            "avg_r_gross": -0.021,
+            "cost_r": 0.032,
+            "sd": 1.1614,
+            "ci_lo": -0.151,
+            "ci_hi": 0.044,
+            "payoff": 1.27,
+            "pf": 0.96
+          },
+          "first_half": {
+            "n": 262,
+            "winrate": 42,
+            "avg_r": -0.121,
+            "avg_r_gross": -0.092,
+            "cost_r": 0.029,
+            "sd": 1.1167,
+            "ci_lo": -0.256,
+            "ci_hi": 0.014,
+            "payoff": 1.18,
+            "pf": 0.84
+          },
+          "second_half": {
+            "n": 282,
+            "winrate": 45,
+            "avg_r": 0.01,
+            "avg_r_gross": 0.045,
+            "cost_r": 0.035,
+            "sd": 1.2,
+            "ci_lo": -0.13,
+            "ci_hi": 0.15,
+            "payoff": 1.34,
+            "pf": 1.08
+          },
+          "verdict": "und"
+        }
       }
     }
   },
   "trade_review": {
-    "generated_at": "2026-11-29 10:40 JST",
+    "generated_at": "2026-11-29 12:22 JST",
     "assumption": "記録簿の建値・TP幅・SL幅でOCOを置いたとして1分足で再現（手動決済は区別できない）",
     "all": {
       "n": 217,
@@ -23998,204 +24201,11 @@
       }
     }
   },
-  "long": {
-    "mtf": {
-      "generated_at": "2026-11-22 11:32 JST",
-      "days": 1095,
-      "days_covered": 777,
-      "years_covered": 2.98,
-      "policy": "advice",
-      "rule": "全期間の95%区間が0の片側に収まり、前半・後半の平均も同じ向きの時だけ確定",
-      "all": {
-        "n": 2083,
-        "winrate": 45,
-        "avg_r": 0.0,
-        "avg_r_gross": 0.025,
-        "cost_r": 0.025,
-        "sd": 1.1747,
-        "ci_lo": -0.05,
-        "ci_hi": 0.051
-      },
-      "first_half": {
-        "n": 1021,
-        "winrate": 43,
-        "avg_r": -0.054,
-        "avg_r_gross": -0.032,
-        "cost_r": 0.021,
-        "sd": 1.156,
-        "ci_lo": -0.125,
-        "ci_hi": 0.017
-      },
-      "second_half": {
-        "n": 1062,
-        "winrate": 47,
-        "avg_r": 0.053,
-        "avg_r_gross": 0.08,
-        "cost_r": 0.028,
-        "sd": 1.1907,
-        "ci_lo": -0.019,
-        "ci_hi": 0.124
-      },
-      "verdict": "und",
-      "symbols": {
-        "USD_JPY": {
-          "all": {
-            "n": 538,
-            "winrate": 45,
-            "avg_r": 0.005,
-            "avg_r_gross": 0.016,
-            "cost_r": 0.011,
-            "sd": 1.1745,
-            "ci_lo": -0.094,
-            "ci_hi": 0.104,
-            "payoff": 1.28,
-            "pf": 1.03
-          },
-          "first_half": {
-            "n": 261,
-            "winrate": 42,
-            "avg_r": -0.076,
-            "avg_r_gross": -0.066,
-            "cost_r": 0.01,
-            "sd": 1.1474,
-            "ci_lo": -0.215,
-            "ci_hi": 0.063,
-            "payoff": 1.24,
-            "pf": 0.89
-          },
-          "second_half": {
-            "n": 277,
-            "winrate": 47,
-            "avg_r": 0.082,
-            "avg_r_gross": 0.094,
-            "cost_r": 0.012,
-            "sd": 1.1965,
-            "ci_lo": -0.059,
-            "ci_hi": 0.222,
-            "payoff": 1.31,
-            "pf": 1.18
-          },
-          "verdict": "und"
-        },
-        "EUR_JPY": {
-          "all": {
-            "n": 501,
-            "winrate": 45,
-            "avg_r": -0.007,
-            "avg_r_gross": 0.013,
-            "cost_r": 0.02,
-            "sd": 1.1776,
-            "ci_lo": -0.11,
-            "ci_hi": 0.096,
-            "payoff": 1.28,
-            "pf": 1.02
-          },
-          "first_half": {
-            "n": 248,
-            "winrate": 44,
-            "avg_r": -0.009,
-            "avg_r_gross": 0.008,
-            "cost_r": 0.017,
-            "sd": 1.1831,
-            "ci_lo": -0.157,
-            "ci_hi": 0.138,
-            "payoff": 1.29,
-            "pf": 1.01
-          },
-          "second_half": {
-            "n": 253,
-            "winrate": 45,
-            "avg_r": -0.005,
-            "avg_r_gross": 0.018,
-            "cost_r": 0.023,
-            "sd": 1.1745,
-            "ci_lo": -0.149,
-            "ci_hi": 0.14,
-            "payoff": 1.26,
-            "pf": 1.03
-          },
-          "verdict": "und"
-        },
-        "GBP_JPY": {
-          "all": {
-            "n": 500,
-            "winrate": 47,
-            "avg_r": 0.05,
-            "avg_r_gross": 0.086,
-            "cost_r": 0.036,
-            "sd": 1.1852,
-            "ci_lo": -0.054,
-            "ci_hi": 0.154,
-            "payoff": 1.29,
-            "pf": 1.16
-          },
-          "first_half": {
-            "n": 251,
-            "winrate": 45,
-            "avg_r": -0.015,
-            "avg_r_gross": 0.016,
-            "cost_r": 0.03,
-            "sd": 1.1765,
-            "ci_lo": -0.16,
-            "ci_hi": 0.131,
-            "payoff": 1.28,
-            "pf": 1.03
-          },
-          "second_half": {
-            "n": 249,
-            "winrate": 50,
-            "avg_r": 0.116,
-            "avg_r_gross": 0.156,
-            "cost_r": 0.041,
-            "sd": 1.1927,
-            "ci_lo": -0.033,
-            "ci_hi": 0.264,
-            "payoff": 1.31,
-            "pf": 1.32
-          },
-          "verdict": "und"
-        },
-        "AUD_JPY": {
-          "all": {
-            "n": 544,
-            "winrate": 44,
-            "avg_r": -0.044,
-            "avg_r_gross": -0.012,
-            "cost_r": 0.032,
-            "sd": 1.164,
-            "ci_lo": -0.142,
-            "ci_hi": 0.054,
-            "payoff": 1.27,
-            "pf": 0.98
-          },
-          "first_half": {
-            "n": 261,
-            "winrate": 42,
-            "avg_r": -0.113,
-            "avg_r_gross": -0.084,
-            "cost_r": 0.029,
-            "sd": 1.1216,
-            "ci_lo": -0.249,
-            "ci_hi": 0.023,
-            "payoff": 1.19,
-            "pf": 0.85
-          },
-          "second_half": {
-            "n": 283,
-            "winrate": 45,
-            "avg_r": 0.02,
-            "avg_r_gross": 0.055,
-            "cost_r": 0.035,
-            "sd": 1.2002,
-            "ci_lo": -0.12,
-            "ci_hi": 0.16,
-            "payoff": 1.33,
-            "pf": 1.1
-          },
-          "verdict": "und"
-        }
-      }
-    }
+  "kept_from_previous": {
+    "scalp": "2026-11-29 10:31 JST",
+    "day": "2026-11-29 10:31 JST",
+    "swing": "2026-11-29 10:31 JST",
+    "mtf": "2026-11-29 10:31 JST"
   },
   "hist5": {
     "day": {
