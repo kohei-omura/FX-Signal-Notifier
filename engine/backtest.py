@@ -676,6 +676,68 @@ def run_tp_extend(mode, source=None):
             "combined_better_than_rule": combined}
 
 
+def run_limit_entry(mode, source=None):
+    """成行と「指値で有利な価格に入る」を5年分で比べる。合図は同じ（入り方だけが違う）。
+       合図1回あたり（見送りは0R・コストも0）で比べ、条件は SL検証と同じ。"""
+    F.MODE = mode
+    F.P = F.PARAMS[mode]
+    F.TECH_W, F.FUND_W = (0.45, 0.55) if mode == "swing" else (0.85, 0.15)
+    F.STATS_DAYS = {m: HIST_DAYS for m in F.PARAMS}
+    F.STATS_MAX_BARS = {m: HIST_CAP for m in F.PARAMS}
+    for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+        c.clear()
+    every = []
+    F.LIMIT_SINK = True
+    try:
+        for sym in F.SYMBOLS:
+            F.TRADE_SINK = []
+            try:
+                F.compute_signal_stats(sym)
+                every.extend(F.TRADE_SINK)
+            except Exception as e:
+                print(f"[WARN] 指値検証 {mode}/{sym} 失敗: {e}", file=sys.stderr)
+            finally:
+                F.TRADE_SINK = None
+    finally:
+        F.LIMIT_SINK = False
+    market = _compact(summarize_trades(every, "tp_sl"))
+    out = {"market": market}
+    better = []
+    for k in F.LIMIT_DEPTHS:
+        key = f"lim{int(round(k * 100)):02d}"
+        # 約定しなかった合図はコストも0（注文が通っていない）
+        per_sig = [(t, sd, {key: rs[key]}, (c if (key + "_f") in rs else 0.0)) for t, sd, rs, c in every if key in rs]
+        filled = [x for x in every if (key + "_f") in x[2]]
+        a = _compact(summarize_trades(per_sig, key))
+        f = _compact(summarize_trades(filled, key + "_f"))
+        out[key] = {"depth_r": k, "per_signal": a, "filled": f,
+                    "fill_rate": round(len(filled) / len(per_sig) * 100, 1) if per_sig else None}
+        if a and market and sl_sweep_better(a, market):
+            better.append(key)
+        print(f"[指値] {mode} {key} 約定率{out[key]['fill_rate']}% 合図1回あたり{(a or {}).get('avg_r', 0):+.3f}R "
+              f"(前半{(a or {}).get('h1') or 0:+.3f}/後半{(a or {}).get('h2') or 0:+.3f}) "
+              f"約定した取引{(f or {}).get('avg_r', 0):+.3f}R 勝率{(f or {}).get('winrate')}%", flush=True)
+    print(f"[指値] {mode} 成行 {market.get('avg_r'):+.3f}R (前半{market.get('h1'):+.3f}/後半{market.get('h2'):+.3f}) "
+          f"勝率{market.get('winrate')}%", flush=True)
+    return {"generated_at": datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST"),
+            "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
+            "valid_bars": F.VALID_BARS, "tsr": F.P.get("tsr"),
+            "rule": "合図1回あたりで、前半・後半・全体がすべて成行より上、かつ95%区間の下限が下がらないこと",
+            "variants": out, "better_than_market": better}
+
+
+def main_limit_entry():
+    import dukascopy
+    src = dukascopy.install(F)
+    modes = [m.strip() for m in os.environ.get("SWEEP_MODES", "mtf,swing,day").split(",") if m.strip()]
+    out = {m: run_limit_entry(m, src) for m in modes}
+    path = os.environ.get("SWEEP_OUT") or "limit_entry.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存 " + json.dumps({m: r["better_than_market"] for m, r in out.items()}, ensure_ascii=False))
+    return out
+
+
 def main_tp_extend():
     import dukascopy
     src = dukascopy.install(F)
@@ -743,7 +805,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext"):                       # 手動で回す5年検証（損切り幅・TP延長）
+    for key in ("sl_sweep", "tp_ext", "limit_entry"):        # 手動で回す5年検証（損切り幅・TP延長・指値）
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
@@ -1061,6 +1123,8 @@ if __name__ == "__main__":
         main_sl_sweep()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "tpext":
         main_tp_extend()
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "limit":
+        main_limit_entry()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "hist5":
         main_hist()
     else:

@@ -7049,6 +7049,30 @@ class DukascopyTest(unittest.TestCase):
         n = {k: (v or {}).get("n") for k, v in r["variants"].items()}
         self.assertEqual(len(set(n.values())), 1, "同じ入り方で比べていない（件数が違う）")
 
+    def test_limit_entry_runner_end_to_end(self):
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear()
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        self.B.HIST_DAYS = 50
+        src = self.D.install(F, self.D.Source(root))
+        r = self.B.run_limit_entry("mtf", src)
+        self.assertFalse(F.LIMIT_SINK)
+        self.assertIsNone(F.TRADE_SINK)
+        v = r["variants"]
+        self.assertIn("market", v)
+        for k in ("lim10", "lim20", "lim30", "lim50"):
+            self.assertLessEqual(v[k]["filled"]["n"] if v[k]["filled"] else 0, v[k]["per_signal"]["n"])
+            self.assertLessEqual(v[k]["per_signal"]["n"], v["market"]["n"])
+        self.assertGreaterEqual(v["lim10"]["fill_rate"], v["lim50"]["fill_rate"], "浅い指値ほど約定しやすいはず")
+
     def test_merge_keeps_other_modes_and_daily_run_keeps_hist5(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "p.json")
@@ -7402,6 +7426,45 @@ class TpExtendLiveTest(RunTestCase):
         self.assertFalse(any("🚀" in m for m in mail), "同じ段階で二度送っている")
         self.assertAlmostEqual(seen_tp[-1], a["ext_tp"], msg="伸ばした後も元のTPで判定している")
         self.assertIn("🚀TP延長", F.mail_subject([], [("ext", "USD_JPY")], 0))
+
+class LimitEntrySimTest(unittest.TestCase):
+    """指値で有利な価格に入る検証。TP/SLの価格は成行と同じ。結果は成行の1R単位。"""
+
+    def setUp(self):
+        self._p = F.P
+        F.P = dict(F.PARAMS["mtf"])          # tsr 1.6
+        self.addCleanup(setattr, F, "P", self._p)
+
+    def _run(self, path_r, side="買い"):
+        risk = 10 * F.PIP_SIZE; e = 100.0; d = 1 if side == "買い" else -1
+        oh = [(e + h * risk, e + l * risk, e + c * risk) for h, l, c in path_r]
+        tp = e + d * 1.6 * risk; sl = e - d * risk
+        return F._simulate_limit_entry(oh, 0, side, e, tp, sl, 10)
+
+    def test_filled_then_tp_gives_bigger_win(self):
+        r = self._run([(0, 0, 0), (0.1, -0.25, -0.2), (1.7, -0.1, 1.6)])
+        self.assertAlmostEqual(r["lim20"], 1.8)          # TP は 1.6R + 0.2R
+        self.assertAlmostEqual(r["lim20_f"], 1.8)
+        self.assertAlmostEqual(r["lim10"], 1.7)
+        self.assertEqual(r["lim30"], 0.0, "届いていない深さは見送り（0R）")
+        self.assertNotIn("lim30_f", r)
+
+    def test_filled_then_sl_gives_smaller_loss(self):
+        r = self._run([(0, 0, 0), (0.0, -0.35, -0.3), (0.0, -1.1, -1.0)])
+        self.assertAlmostEqual(r["lim30"], -0.7)         # SL は 1R − 0.3R
+
+    def test_sl_in_fill_bar_counts_as_loss(self):
+        r = self._run([(0, 0, 0), (2.0, -1.2, 1.8)])     # 同じ足で指値・SL・TPすべてに触れた
+        self.assertAlmostEqual(r["lim20"], -0.8)
+
+    def test_only_valid_bars_are_waited(self):
+        far = [(0, 0, 0)] + [(0.05, -0.05, 0)] * F.VALID_BARS + [(0, -0.6, -0.5), (1.7, 0, 1.6)]
+        r = self._run(far)
+        self.assertEqual(r["lim50"], 0.0, "有効時間を過ぎてから約定している")
+
+    def test_sell_is_mirrored(self):
+        r = self._run([(0, 0, 0), (0.25, -0.1, 0.2), (0.1, -1.7, -1.6)], side="売り")
+        self.assertAlmostEqual(r["lim20"], 1.8)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

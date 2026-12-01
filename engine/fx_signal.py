@@ -935,6 +935,9 @@ def compute_signal_stats(symbol, th_override=None, entry_range=None, rule=None,
                 rs_.update(_simulate_tp_extend(oh, i, side, entry, sl_pips))
                 rs_.update(_simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s,
                                                         md_s, bb_s, atr_s, adx_s, aligned_s=aligned_s))
+            if LIMIT_SINK:
+                rs_.update(_simulate_limit_entry(oh, i, side, entry, tp, sl, sl_pips))
+            if TP_EXT_SINK:
                 if TP_EXT_CHECK is not None:   # テスト用: 同じ取引の既存の値と並べて残す
                     TP_EXT_CHECK.append((dict(rs_), dict(sim), _simulate_exit_candidates(
                         oh, i, side, entry, tp, sl, sl_pips, aligned_s=aligned_s)))
@@ -1702,6 +1705,58 @@ def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s
         r = run(**kw)
         if r is not None:
             out[name] = r
+    return out
+
+
+# ===== 指値で有利な価格に入る（検証専用・5年検証で手動で回す） =====
+# 使う人の発想: 成行ではなく「通常」の指値で有利な価格に入り、TP/SLの価格は成行の時と同じ位置に置く。
+# 入れれば TP は遠く・SL は近くなる。ただし伸びる取引ほど指値まで戻らず約定しない。
+#   深さ k … 成行の価格より k×R 有利な位置に指値（R＝成行で入った時のSLまでの幅）
+#   待つのは合図の有効時間（VALID_BARS 本）。届かなければ見送り＝0R
+#   結果は成行の1Rを単位に出す（勝ち = tsr + k、負け = −(1 − k)）
+#   約定した足でSLにも触れていたら、SLを先とみなす（保守的）。TPは次の足から
+# 記録するキー: lim{k}（合図1回あたり。見送りは0） / lim{k}_f（約定した取引だけ）
+LIMIT_SINK = False
+LIMIT_DEPTHS = (0.1, 0.2, 0.3, 0.5)
+
+
+def _simulate_limit_entry(oh, i, side, entry, tp, sl, sl_pips):
+    n = len(oh)
+    buy = (side == "買い")
+    risk = sl_pips * PIP_SIZE
+    if not risk:
+        return {}
+    out = {}
+    for k in LIMIT_DEPTHS:
+        key = f"lim{int(round(k * 100)):02d}"
+        lim = entry - k * risk if buy else entry + k * risk
+        fill = None
+        for j in range(i + 1, min(n, i + 1 + VALID_BARS)):
+            h, l, _ = oh[j]
+            if (buy and l <= lim) or (not buy and h >= lim):
+                fill = j
+                break
+        if fill is None:
+            out[key] = 0.0
+            continue
+        win, loss = (abs(tp - lim) / risk), -(abs(lim - sl) / risk)
+        h, l, _ = oh[fill]
+        res = None
+        if (buy and l <= sl) or (not buy and h >= sl):
+            res = loss
+        else:
+            for j in range(fill + 1, n):
+                h, l, _ = oh[j]
+                if (buy and l <= sl) or (not buy and h >= sl):
+                    res = loss
+                    break
+                if (buy and h >= tp) or (not buy and l <= tp):
+                    res = win
+                    break
+        if res is None:
+            continue                  # 期間の終わりまで決着しない取引は数えない（成行と同じ）
+        out[key] = res
+        out[key + "_f"] = res
     return out
 
 
