@@ -1,14 +1,20 @@
 name: Backtest SL width (5 years)
 
-# 損切り幅（SL）を何通りか変えて5年分で比べる（手動で回す）。
+# 降り方の設定を何通りか変えて5年分で比べる（手動で回す）。
+#   kind=sl    … 損切り幅（SL）       → backtest.json の sl_sweep
+#   kind=tpext … TPの手前で伸ばす降り方 → backtest.json の tp_ext
 # 足は「Backtest 5 years」が貯めたデューカスコピーのキャッシュをそのまま使う（取り直さない）。
 # 候補と採用の条件は engine/backtest.py の SL_SWEEP に先に決めてある。
 
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: '何を比べるか（sl / tpext）'
+        type: string
+        default: 'sl'
       modes:
-        description: '検証するモード（例: mtf）'
+        description: '検証するモード（例: mtf / mtf,swing,day）'
         type: string
         default: 'mtf'
 
@@ -39,9 +45,9 @@ jobs:
           key: dukas-v1-${{ github.run_id }}
           restore-keys: dukas-v1-
           fail-on-cache-miss: true
-      - name: Run SL width sweep
+      - name: Run sweep (${{ inputs.kind }})
         env:
-          BACKTEST_MODES: slsweep
+          BACKTEST_MODES: ${{ inputs.kind == 'tpext' && 'tpext' || 'slsweep' }}
           SWEEP_MODES: ${{ inputs.modes || 'mtf' }}
           SWEEP_OUT: sl_sweep.json
         run: python engine/backtest.py
@@ -53,10 +59,10 @@ jobs:
           for i in 1 2 3; do
             git fetch origin "${GITHUB_REF_NAME}"
             git reset --hard "origin/${GITHUB_REF_NAME}"
-            python engine/backtest.py merge-sweep /tmp/sl_sweep.json
+            python engine/backtest.py merge-sweep /tmp/sl_sweep.json "${{ inputs.kind == 'tpext' && 'tp_ext' || 'sl_sweep' }}"
             git add data/backtest.json
             if git diff --staged --quiet; then echo "no changes"; exit 0; fi
-            git commit -m "auto: update SL sweep [skip ci]"
+            git commit -m "auto: update ${{ inputs.kind == 'tpext' && 'TP extension' || 'SL' }} sweep [skip ci]"
             if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
             echo "push retry $i"; sleep 5
           done

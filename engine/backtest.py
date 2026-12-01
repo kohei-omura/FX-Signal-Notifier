@@ -630,15 +630,69 @@ def main_sl_sweep():
     return out
 
 
-def merge_sweep(path, target=None):
+def run_tp_extend(mode, source=None):
+    """TPの手前で伸ばす降り方を5年分で比べる。比べる相手は同じ計算の「OCOのまま」(x_oco)。
+       採用の条件は SL検証と同じ（前半・後半・全体ですべて上、95%区間の下限が下がらない）。"""
+    F.MODE = mode
+    F.P = F.PARAMS[mode]
+    F.TECH_W, F.FUND_W = (0.45, 0.55) if mode == "swing" else (0.85, 0.15)
+    F.STATS_DAYS = {m: HIST_DAYS for m in F.PARAMS}
+    F.STATS_MAX_BARS = {m: HIST_CAP for m in F.PARAMS}
+    for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+        c.clear()
+    every = []
+    F.TP_EXT_SINK = True
+    try:
+        for sym in F.SYMBOLS:
+            F.TRADE_SINK = []
+            try:
+                F.compute_signal_stats(sym)
+                every.extend(F.TRADE_SINK)
+            except Exception as e:
+                print(f"[WARN] TP延長検証 {mode}/{sym} 失敗: {e}", file=sys.stderr)
+            finally:
+                F.TRADE_SINK = None
+    finally:
+        F.TP_EXT_SINK = False
+    names = [n for n, _ in F.TP_EXT_VARIANTS]
+    res = {n: _compact(summarize_trades(every, n)) for n in names}
+    base = res.get("x_oco")
+    better = [n for n in names if n != "x_oco" and base and res.get(n) and sl_sweep_better(res[n], base)]
+    lock = res.get("x_lock")
+    ext_over_lock = [n for n in ("x_ext1", "x_ext2", "x_run") if lock and res.get(n) and sl_sweep_better(res[n], lock)]
+    for n in names:
+        a = res.get(n) or {}
+        print(f"[TP延長] {mode} {n:7s} n={a.get('n')} 平均{(a.get('avg_r') or 0):+.3f}R "
+              f"前半{(a.get('h1') or 0):+.3f} 後半{(a.get('h2') or 0):+.3f} 勝率{a.get('winrate')}%", flush=True)
+    return {"generated_at": datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST"),
+            "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
+            "trigger": F.TP_EXT_TRIGGER, "after_buf": F.TP_EXT_AFTER_BUF, "tsr": F.P.get("tsr"),
+            "rule": "前半・後半・全体の平均Rがすべて上、かつ95%区間の下限が下がらないこと",
+            "variants": res, "better_than_oco": better, "extend_better_than_lock": ext_over_lock}
+
+
+def main_tp_extend():
+    import dukascopy
+    src = dukascopy.install(F)
+    modes = [m.strip() for m in os.environ.get("SWEEP_MODES", "mtf,swing,day").split(",") if m.strip()]
+    out = {m: run_tp_extend(m, src) for m in modes}
+    path = os.environ.get("SWEEP_OUT") or "tp_ext.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存 " + json.dumps({m: (r["better_than_oco"], r["extend_better_than_lock"])
+                                               for m, r in out.items()}, ensure_ascii=False))
+    return out
+
+
+def merge_sweep(path, target=None, key="sl_sweep"):
     target = target or OUT
     with open(target, encoding="utf-8") as f:
         bt = json.load(f)
     with open(path, encoding="utf-8") as f:
         part = json.load(f)
-    bt.setdefault("sl_sweep", {}).update({m: v for m, v in part.items() if v})
+    bt.setdefault(key, {}).update({m: v for m, v in part.items() if v})
     F.write_json(target, bt)
-    print(f"[OK] sl_sweep を更新: {list(part)}")
+    print(f"[OK] {key} を更新: {list(part)}")
 
 
 def merge_hist(paths, target=None):
@@ -683,8 +737,9 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for m, v in (prev.get("sl_sweep") or {}).items():       # 損切り幅の5年検証（手動で回す）
-        out.setdefault("sl_sweep", {}).setdefault(m, v)
+    for key in ("sl_sweep", "tp_ext"):                       # 手動で回す5年検証（損切り幅・TP延長）
+        for m, v in (prev.get(key) or {}).items():
+            out.setdefault(key, {}).setdefault(m, v)
     return out
 
 
@@ -995,9 +1050,11 @@ if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "merge-hist":
         merge_hist(sys.argv[2:])
     elif len(sys.argv) > 2 and sys.argv[1] == "merge-sweep":
-        merge_sweep(sys.argv[2])
+        merge_sweep(sys.argv[2], key=(sys.argv[3] if len(sys.argv) > 3 else "sl_sweep"))
     elif os.environ.get("BACKTEST_MODES", "").strip() == "slsweep":
         main_sl_sweep()
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "tpext":
+        main_tp_extend()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "hist5":
         main_hist()
     else:

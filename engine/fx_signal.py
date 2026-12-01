@@ -918,7 +918,10 @@ def compute_signal_stats(symbol, th_override=None, entry_range=None, rule=None,
         for name, r in sim.items():
             policy_r.setdefault(name, []).append((r, cost))
         if TRADE_SINK is not None:     # 長期検証で、1回の計算から年別・前後半・時間帯別を出すため
-            TRADE_SINK.append((times[i], side, {k: sim[k] for k in ("advice", "tp_sl") if k in sim}, cost))
+            rs_ = {k: sim[k] for k in ("advice", "tp_sl") if k in sim}
+            if TP_EXT_SINK:
+                rs_.update(_simulate_tp_extend(oh, i, side, entry, sl_pips))
+            TRADE_SINK.append((times[i], side, rs_, cost))
         for name, r in _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips,
                                                  aligned_s=aligned_s).items():
             cand_r.setdefault(name, []).append((r, cost))
@@ -1540,6 +1543,67 @@ def _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips, aligned_s=Non
                      ("trail10", {"trail_at": 1.0, "trail_gap": 0.5}),
                      ("be05_trail", {"be_at": 0.5, "trail_at": 1.0, "trail_gap": 0.5}),
                      ("htf_off", {"htf_off": True}), ("time16", {"time_bars": 16})):
+        r = run(**kw)
+        if r is not None:
+            out[name] = r
+    return out
+
+
+# ===== TPの手前で「TPを伸ばす」降り方の検証（5年検証で手動で回す） =====
+# 使う人の発想: TPに届きそうになったら、指値TPを先へ伸ばし、逆指値を利益の出る位置へ上げる。
+# 注文の制約: 逆指値の決済は今の値段より不利な側にしか置けない（買いなら今より下）。
+# 「元のTP」に逆指値を置けるのは、値段が元のTPを越えてから。なので検証は次の形にする:
+#   1) 含み益がTPまでの90%に来たら（TP_EXT_TRIGGER）、逆指値を TPの半分 へ上げる
+#   2) 指値TPを伸ばす（+1R / +2R / 指値なし）
+#   3) 値段が元のTPを越えたら、逆指値を 元のTP−0.2R へ上げる（指値なしは最高値−0.5Rを追う）
+# 1本の足の中で逆指値と指値の両方に触れたら、逆指値を先とみなす（保守的）。
+# 伸ばすか決める足で元のTPにも届いていたら、元のTPで約定したとみなす（伸ばす前に約定）。
+TP_EXT_SINK = False        # True の時だけ TRADE_SINK に下の結果も載せる（普段の検証は重くしない）
+TP_EXT_TRIGGER = 0.9
+TP_EXT_AFTER_BUF = 0.2
+TP_EXT_VARIANTS = (
+    ("x_oco", {}),                                       # 比べる相手: OCOのまま（同じ計算で）
+    ("x_lock", {"lock": True}),                          # 守るだけ（TPはそのまま）
+    ("x_ext1", {"lock": True, "new_tp": 1.0}),           # TPを+1R伸ばす
+    ("x_ext2", {"lock": True, "new_tp": 2.0}),           # TPを+2R伸ばす
+    ("x_run", {"lock": True, "trail": 0.5}),             # 指値なし。元のTPを越えたら最高値−0.5Rを追う
+)
+
+
+def _simulate_tp_extend(oh, i, side, entry, sl_pips):
+    n = len(oh)
+    buy = (side == "買い")
+    risk = sl_pips * PIP_SIZE
+    if not risk:
+        return {}
+    tsr = P.get("tsr", TP_SL_RATIO)
+
+    def run(lock=False, new_tp=None, trail=None):
+        stop_r, tp_r, best, armed = -1.0, tsr, 0.0, False
+        for j in range(i + 1, n):
+            h, l, _ = oh[j]
+            lo_r = ((l - entry) if buy else (entry - h)) / risk
+            hi_r = ((h - entry) if buy else (entry - l)) / risk
+            if lo_r <= stop_r:
+                return stop_r
+            if tp_r is not None and hi_r >= tp_r:
+                return tp_r
+            best = max(best, hi_r)
+            if not armed and lock and best >= TP_EXT_TRIGGER * tsr:
+                armed = True
+                stop_r = max(stop_r, tsr * 0.5)
+                if new_tp is not None:
+                    tp_r = tsr + new_tp
+                elif trail is not None:
+                    tp_r = None
+            if armed and best >= tsr:
+                stop_r = max(stop_r, tsr - TP_EXT_AFTER_BUF)
+                if trail is not None:
+                    stop_r = max(stop_r, best - trail)
+        return None
+
+    out = {}
+    for name, kw in TP_EXT_VARIANTS:
         r = run(**kw)
         if r is not None:
             out[name] = r

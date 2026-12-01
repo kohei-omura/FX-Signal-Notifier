@@ -7015,6 +7015,27 @@ class DukascopyTest(unittest.TestCase):
         out = B.merge_previous({"modes": {}}, tgt)
         self.assertIn("mtf", out["sl_sweep"])
 
+    def test_tp_extend_runner_end_to_end(self):
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear()
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        self.B.HIST_DAYS = 50
+        src = self.D.install(F, self.D.Source(root))
+        r = self.B.run_tp_extend("mtf", src)
+        self.assertEqual(sorted(r["variants"]), sorted(n for n, _ in F.TP_EXT_VARIANTS))
+        self.assertFalse(F.TP_EXT_SINK, "検証の後に記録の切り替えが戻っていない")
+        self.assertIsNone(F.TRADE_SINK)
+        n = {k: (v or {}).get("n") for k, v in r["variants"].items()}
+        self.assertEqual(len(set(n.values())), 1, "同じ入り方で比べていない（件数が違う）")
+
     def test_merge_keeps_other_modes_and_daily_run_keeps_hist5(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "p.json")
@@ -7249,6 +7270,51 @@ class MonthlyReportTest(unittest.TestCase):
         for k, v in self.MR.MARK_JA.items():
             self.assertEqual(self.MR.disp(k), v)
             self.assertFalse(any(ord(ch) > 0x1F000 for ch in v), "絵文字が残っている（PDFのフォントに無い）")
+
+class TpExtendSimTest(unittest.TestCase):
+    """TPの手前で伸ばす降り方のシミュレーション（足は (high, low, close)）。"""
+
+    def setUp(self):
+        self._p = F.P
+        F.P = dict(F.PARAMS["mtf"])          # tsr 1.6
+        self.addCleanup(setattr, F, "P", self._p)
+
+    def _bars(self, path_r, entry=100.0, sl_pips=10.0):
+        risk = sl_pips * F.PIP_SIZE
+        return [(entry + h * risk, entry + l * risk, entry + c * risk) for h, l, c in path_r], entry, sl_pips
+
+    def test_runs_further_after_trigger(self):
+        tsr = F.P["tsr"]
+        bars, e, sp = self._bars([(0, 0, 0), (0.95 * tsr, 0.3, 0.9 * tsr), (tsr + 1.2, tsr - 0.1, tsr + 1.0),
+                                  (tsr + 1.0, -2.0, -2.0)])
+        r = F._simulate_tp_extend(bars, 0, "買い", e, sp)
+        self.assertAlmostEqual(r["x_oco"], tsr)
+        self.assertAlmostEqual(r["x_lock"], tsr)
+        self.assertAlmostEqual(r["x_ext1"], tsr + 1.0)
+        self.assertAlmostEqual(r["x_ext2"], tsr - F.TP_EXT_AFTER_BUF, msg="元のTPを越えた後は、元のTPの少し下で守る")
+        self.assertAlmostEqual(r["x_run"], tsr + 1.2 - 0.5)
+
+    def test_turn_back_before_tp_keeps_half(self):
+        tsr = F.P["tsr"]
+        bars, e, sp = self._bars([(0, 0, 0), (0.95 * tsr, 0.3, 0.9 * tsr), (0.9 * tsr, -1.5, -1.2)])
+        r = F._simulate_tp_extend(bars, 0, "買い", e, sp)
+        self.assertAlmostEqual(r["x_oco"], -1.0)
+        for k in ("x_lock", "x_ext1", "x_ext2", "x_run"):
+            self.assertAlmostEqual(r[k], tsr * 0.5, msg=k)
+
+    def test_trigger_bar_that_reaches_tp_fills_at_tp(self):
+        tsr = F.P["tsr"]
+        bars, e, sp = self._bars([(0, 0, 0), (tsr + 0.5, 0.2, tsr)])
+        r = F._simulate_tp_extend(bars, 0, "売り" if False else "買い", e, sp)
+        self.assertTrue(all(abs(v - tsr) < 1e-9 for v in r.values()), "同じ足でTPに届いたのに伸ばしている")
+
+    def test_sell_side_is_mirrored(self):
+        tsr = F.P["tsr"]
+        bars, e, sp = self._bars([(0, 0, 0), (-0.3, -0.95 * tsr, -0.9 * tsr), (tsr * -0.9 + 0.1, -(tsr + 1.2), -(tsr + 1.0)),
+                                  (2.0, -(tsr + 1.0), 2.0)])
+        r = F._simulate_tp_extend(bars, 0, "売り", e, sp)
+        self.assertAlmostEqual(r["x_ext1"], tsr + 1.0)
+        self.assertAlmostEqual(r["x_run"], tsr + 1.2 - 0.5)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
