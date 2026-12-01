@@ -7084,5 +7084,88 @@ class LineBudgetTest(RunTestCase):
         self.assertEqual(sent, [], "配分を使い切ったのにエントリーをLINEへ送っている")
         self.assertTrue(any("USD_JPY" in m for m in mails), "メールには届けること")
 
+class MonthlyReportTest(unittest.TestCase):
+    """スキル「FX勝」の月次レポート。数字は記録簿(trade_review)から計算し、PDFは6ページ。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import monthly_report as MR
+        cls.MR = MR
+
+    def _bt(self):
+        rnd = random.Random(5)
+        trades = []
+        base = datetime.datetime(2026, 9, 1, 9, 0)
+        for i in range(330):
+            o = base + datetime.timedelta(hours=7 * i)
+            r = rnd.choice([-1.0, -1.0, -1.0, 1.6, 1.6])
+            mfe = rnd.choice([0.1, 0.6, 1.2])
+            trades.append({"id": f"p{i}", "at": o.strftime("%Y-%m-%d %H:%M"), "month": o.strftime("%Y-%m"),
+                           "symbol": rnd.choice(["USD_JPY", "EUR_JPY", "AUD_JPY"]), "side": rnd.choice(["買い", "売り"]),
+                           "mode": rnd.choice(["swing", "day", "mtf"]), "result": "tp" if r > 0 else "sl", "r": r,
+                           "mfe": mfe, "mae": 0.3, "mins": 120, "hour": "東京(9-15)", "adx": 25.0,
+                           "mtf_vs_entry": "順張り", "conf_mark": rnd.choice(["🔴 見送り", "🟡 保留・検討", "🟢 エントリーOK"]),
+                           "news_near": False, "alt": {"be05": 0.0 if r < 0 and mfe >= 0.5 else r, "be08": r,
+                                                       "trail10": r, "be05_trail": r}})
+        return {"trade_review": {"generated_at": "2026-11-30 11:19 JST", "assumption": "テスト", "trades": trades},
+                "hist5": {"day": {"advice": {"all": {"n": 100, "avg_r": -0.05, "ci_lo": -0.08, "ci_hi": -0.02},
+                                             "first_half": {"avg_r": -0.04}, "second_half": {"avg_r": -0.06},
+                                             "verdict": "bad", "from": "2021-12-01", "to": "2026-11-27",
+                                             "by_session": {"早朝(6-9)": {"n": 10, "avg_r": 0.3, "verdict": "good",
+                                                            "ex_roll": {"n": 5, "avg_r": 0.0, "verdict": "und"}}}},
+                                   "symbols": {}}}}
+
+    def test_compute_numbers_come_from_the_records(self):
+        S = self.MR.compute(self._bt(), "2026-11", {"events": [{"country": "USD", "time": "2026-12-04 22:30",
+                                                                "title": "NFP"}]})
+        T = [t for t in self._bt()["trade_review"]["trades"] if t["month"] == "2026-11"]
+        self.assertEqual(S["all"]["n"], len(T))
+        self.assertAlmostEqual(S["all"]["sum"], sum(t["r"] for t in T), places=1)
+        self.assertEqual(S["months"], ["2026-09", "2026-10", "2026-11"])
+        self.assertEqual((S["m"], S["nm"]), (11, 12))
+        self.assertEqual(S["sl_run"], sum(1 for t in T if t["result"] == "sl" and t["mfe"] >= 0.5))
+        self.assertEqual(len(S["events"]), 1)
+        self.assertLessEqual(len(S["causes"]), 3)
+        self.assertTrue(all(c["agg"]["sum"] < 0 and c["agg"]["n"] >= self.MR.MIN_BUCKET for c in S["causes"]))
+        self.assertEqual(len({c["dim"] for c in S["causes"]}), len(S["causes"]), "同じ切り口を2枚出している")
+        self.assertEqual(S["hist5_sess"]["mirage"], [("day", 0.3, 0.0)], "6〜7時を除くと消える勝ちを拾えていない")
+
+    def test_rule_filter_is_applied_without_peeking(self):
+        MR = self.MR
+        o = datetime.datetime(2026, 11, 2, 10, 0)
+        mk = lambda i, r: {"o": o + datetime.timedelta(hours=i), "c": o + datetime.timedelta(hours=i, minutes=30), "r": r}
+        ts = [mk(0, -1), mk(1, -1), mk(2, 1.6), mk(3, 1.6)]
+        kept = MR._rule_filter(ts)
+        self.assertEqual(len(kept), 2, "同じ日に2連敗した後の取引は入らない（後の勝ちで連敗が戻ってはいけない）")
+        six = [mk(i, 1.6) for i in range(7)]
+        self.assertEqual(len(MR._rule_filter(six)), MR.MAX_PER_DAY, "1日の上限を超えている")
+
+    def test_default_month_is_the_last_finished_month(self):
+        MR = self.MR
+        self.assertEqual(MR.default_month(datetime.date(2026, 12, 1), {"2026-11", "2026-12"}), "2026-11")
+        self.assertEqual(MR.default_month(datetime.date(2027, 1, 5), {"2026-12"}), "2026-12")
+        self.assertEqual(MR.default_month(datetime.date(2026, 12, 1), {"2026-10"}), "2026-10", "記録の無い月を選んでいる")
+
+    def test_missing_month_is_reported(self):
+        with self.assertRaises(SystemExit):
+            self.MR.compute(self._bt(), "2025-01")
+
+    def test_pdf_has_six_pages_and_no_emoji_boxes(self):
+        try:
+            import reportlab.pdfgen.canvas  # noqa: F401
+            self.MR._font()
+        except Exception as e:
+            self.skipTest(f"PDFを作る環境が無い: {e}")
+        out = os.path.join(tempfile.mkdtemp(), "r.pdf")
+        S = self.MR.compute(self._bt(), "2026-11", {})
+        self.MR.render(S, out)
+        with open(out, "rb") as f:
+            raw = f.read()
+        self.assertEqual(len(re.findall(rb"/Type\s*/Page(?!s)", raw)), 6, "ページ数が6でない")
+        self.assertGreater(len(raw), 20000)
+        for k, v in self.MR.MARK_JA.items():
+            self.assertEqual(self.MR.disp(k), v)
+            self.assertFalse(any(ord(ch) > 0x1F000 for ch in v), "絵文字が残っている（PDFのフォントに無い）")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
