@@ -654,12 +654,15 @@ def run_tp_extend(mode, source=None):
                 F.TRADE_SINK = None
     finally:
         F.TP_EXT_SINK = False
-    names = [n for n, _ in F.TP_EXT_VARIANTS]
+    names = [n for n, _ in F.TP_EXT_VARIANTS] + [n for n, _ in F.TP_EXT_COMBINED]
     res = {n: _compact(summarize_trades(every, n)) for n in names}
     base = res.get("x_oco")
-    better = [n for n in names if n != "x_oco" and base and res.get(n) and sl_sweep_better(res[n], base)]
+    better = [n for n in names if n.startswith("x_") and n != "x_oco" and base and res.get(n)
+              and sl_sweep_better(res[n], base)]
     lock = res.get("x_lock")
     ext_over_lock = [n for n in ("x_ext1", "x_ext2", "x_run") if lock and res.get(n) and sl_sweep_better(res[n], lock)]
+    rule = res.get("c_rule")
+    combined = [n for n in ("c_ext1", "c_ext2", "c_run") if rule and res.get(n) and sl_sweep_better(res[n], rule)]
     for n in names:
         a = res.get(n) or {}
         print(f"[TP延長] {mode} {n:7s} n={a.get('n')} 平均{(a.get('avg_r') or 0):+.3f}R "
@@ -668,7 +671,9 @@ def run_tp_extend(mode, source=None):
             "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
             "trigger": F.TP_EXT_TRIGGER, "after_buf": F.TP_EXT_AFTER_BUF, "tsr": F.P.get("tsr"),
             "rule": "前半・後半・全体の平均Rがすべて上、かつ95%区間の下限が下がらないこと",
-            "variants": res, "better_than_oco": better, "extend_better_than_lock": ext_over_lock}
+            "exit_rule": F.EXIT_RULE.get(mode),
+            "variants": res, "better_than_oco": better, "extend_better_than_lock": ext_over_lock,
+            "combined_better_than_rule": combined}
 
 
 def main_tp_extend():
@@ -679,7 +684,8 @@ def main_tp_extend():
     path = os.environ.get("SWEEP_OUT") or "tp_ext.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
-    print(f"[OK] {path} に保存 " + json.dumps({m: (r["better_than_oco"], r["extend_better_than_lock"])
+    print(f"[OK] {path} に保存 " + json.dumps({m: (r["better_than_oco"], r["extend_better_than_lock"],
+                                                   r["combined_better_than_rule"])
                                                for m, r in out.items()}, ensure_ascii=False))
     return out
 

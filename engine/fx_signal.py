@@ -921,6 +921,11 @@ def compute_signal_stats(symbol, th_override=None, entry_range=None, rule=None,
             rs_ = {k: sim[k] for k in ("advice", "tp_sl") if k in sim}
             if TP_EXT_SINK:
                 rs_.update(_simulate_tp_extend(oh, i, side, entry, sl_pips))
+                rs_.update(_simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s,
+                                                        md_s, bb_s, atr_s, adx_s, aligned_s=aligned_s))
+                if TP_EXT_CHECK is not None:   # テスト用: 同じ取引の既存の値と並べて残す
+                    TP_EXT_CHECK.append((dict(rs_), dict(sim), _simulate_exit_candidates(
+                        oh, i, side, entry, tp, sl, sl_pips, aligned_s=aligned_s)))
             TRADE_SINK.append((times[i], side, rs_, cost))
         for name, r in _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips,
                                                  aligned_s=aligned_s).items():
@@ -1559,6 +1564,7 @@ def _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips, aligned_s=Non
 # 1本の足の中で逆指値と指値の両方に触れたら、逆指値を先とみなす（保守的）。
 # 伸ばすか決める足で元のTPにも届いていたら、元のTPで約定したとみなす（伸ばす前に約定）。
 TP_EXT_SINK = False        # True の時だけ TRADE_SINK に下の結果も載せる（普段の検証は重くしない）
+TP_EXT_CHECK = None        # テスト用
 TP_EXT_TRIGGER = 0.9
 TP_EXT_AFTER_BUF = 0.2
 TP_EXT_VARIANTS = (
@@ -1604,6 +1610,83 @@ def _simulate_tp_extend(oh, i, side, entry, sl_pips):
 
     out = {}
     for name, kw in TP_EXT_VARIANTS:
+        r = run(**kw)
+        if r is not None:
+            out[name] = r
+    return out
+
+
+# 今の降り方（EXIT_RULE）と組み合わせた形。通知に入れる前に、単独ではなく組み合わせで確かめる。
+#   c_rule … 今の降り方だけ（mtf=アプリの利確/損切り推奨, day/swing=建値→トレール）
+#   c_ext1 / c_ext2 … 今の降り方 ＋ TPの手前で +1R / +2R 伸ばす
+#   c_run  … 今の降り方 ＋ 指値なしで最高値−0.5Rを追う
+TP_EXT_COMBINED = (("c_rule", {}), ("c_ext1", {"new_tp": 1.0}), ("c_ext2", {"new_tp": 2.0}),
+                   ("c_run", {"trail": 0.5}))
+
+
+def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s, md_s, bb_s,
+                                 atr_s, adx_s, aligned_s=None, rule=None):
+    n = len(oh)
+    buy = (side == "買い")
+    d = 1 if buy else -1
+    risk = sl_pips * PIP_SIZE
+    if not risk:
+        return {}
+    tsr = P.get("tsr", TP_SL_RATIO)
+    rule = rule or EXIT_RULE.get(MODE, "advice")
+
+    def advice_exit(j, c):
+        """_simulate_exit_policies の advice と同じ条件。降りるなら (c-entry)/risk を返す。"""
+        a, ax, md, bb = atr_s[j], adx_s[j], md_s[j], bb_s[j]
+        ef, es, rv = ef_s[j], es_s[j], rsi_s[j]
+        if None in (ef, es, rv, a) or None in (md, bb, ax):
+            return None
+        sc = _compose_score(symbol, c, ef, es, rv, md[0], md[1], bb[0], bb[1], a, ax[0])
+        profit = (c - entry) * d
+        aligned = hold_alignment(symbol, {"score": sc["total"]}, d,
+                                 aligned=aligned_s[j] if aligned_s else None)
+        state["mfe"] = max(state["mfe"], c) if buy else min(state["mfe"], c)
+        retrace = (state["mfe"] - c) if buy else (c - state["mfe"])
+        if (aligned <= -ADV_OPP and profit <= 0) or (a and profit / a >= PROFIT_ATR and retrace / a >= TRAIL_ATR) \
+                or (profit > 0 and aligned <= -ADV_OPP):
+            return profit / risk
+        return None
+
+    def run(new_tp=None, trail=None, ext=True):
+        stop_r, tp_r, best, armed = -1.0, tsr, 0.0, False
+        state["mfe"] = entry
+        for j in range(i + 1, n):
+            h, l, c = oh[j]
+            lo_r = ((l - entry) if buy else (entry - h)) / risk
+            hi_r = ((h - entry) if buy else (entry - l)) / risk
+            if lo_r <= stop_r:
+                return stop_r
+            if tp_r is not None and hi_r >= tp_r:
+                return tp_r
+            best = max(best, hi_r)
+            if rule == "advice":
+                r = advice_exit(j, c)
+                if r is not None:
+                    return r
+            elif rule == "be05_trail":
+                if best >= 0.5:
+                    stop_r = max(stop_r, 0.0)
+                if best >= 1.0:
+                    stop_r = max(stop_r, best - 0.5)
+            if ext and (new_tp is not None or trail is not None):
+                if not armed and best >= TP_EXT_TRIGGER * tsr:
+                    armed = True
+                    stop_r = max(stop_r, tsr * 0.5)
+                    tp_r = (tsr + new_tp) if new_tp is not None else None
+                if armed and best >= tsr:
+                    stop_r = max(stop_r, tsr - TP_EXT_AFTER_BUF)
+                    if trail is not None:
+                        stop_r = max(stop_r, best - trail)
+        return None
+
+    state = {"mfe": entry}
+    out = {}
+    for name, kw in TP_EXT_COMBINED:
         r = run(**kw)
         if r is not None:
             out[name] = r

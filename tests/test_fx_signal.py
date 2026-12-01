@@ -7029,8 +7029,21 @@ class DukascopyTest(unittest.TestCase):
         self.addCleanup(restore)
         self.B.HIST_DAYS = 50
         src = self.D.install(F, self.D.Source(root))
+        F.TP_EXT_CHECK = []
+        self.addCleanup(setattr, F, "TP_EXT_CHECK", None)
         r = self.B.run_tp_extend("mtf", src)
-        self.assertEqual(sorted(r["variants"]), sorted(n for n, _ in F.TP_EXT_VARIANTS))
+        self.assertEqual(sorted(r["variants"]),
+                         sorted([n for n, _ in F.TP_EXT_VARIANTS] + [n for n, _ in F.TP_EXT_COMBINED]))
+        self.assertTrue(F.TP_EXT_CHECK)
+        for rs, sim, cand in F.TP_EXT_CHECK:          # 組み合わせの「今の降り方だけ」は、既存の計算と一致すること
+            self.assertAlmostEqual(rs["c_rule"], sim["advice"], places=9)
+            self.assertAlmostEqual(rs["x_oco"], sim["tp_sl"], places=9)
+        F.TP_EXT_CHECK = []
+        self.B.run_tp_extend("day", src)
+        self.assertTrue(F.TP_EXT_CHECK)
+        for rs, sim, cand in F.TP_EXT_CHECK:
+            if "be05_trail" in cand:
+                self.assertAlmostEqual(rs["c_rule"], cand["be05_trail"], places=9)
         self.assertFalse(F.TP_EXT_SINK, "検証の後に記録の切り替えが戻っていない")
         self.assertIsNone(F.TRADE_SINK)
         n = {k: (v or {}).get("n") for k, v in r["variants"].items()}
