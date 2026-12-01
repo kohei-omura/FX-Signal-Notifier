@@ -6972,6 +6972,49 @@ class DukascopyTest(unittest.TestCase):
         self.assertIsNone(F.TRADE_SINK, "検証後に取引の記録口が開きっぱなし")
         self.assertGreater(r["days_covered"]["USD_JPY"], 80)
 
+    def test_sl_sweep_end_to_end(self):
+        """損切り幅の5年検証（合成データ）。候補の数・TPの扱い・今の設定の復元・採用の条件。"""
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear()
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        self.B.HIST_DAYS = 50
+        src = self.D.install(F, self.D.Source(root))
+        r = self.B.run_sl_sweep("mtf", src, slms=(1.6, 1.95))
+        vs = r["variants"]
+        self.assertEqual(len(vs), 3, "1.6×2通り＋今の1.95×1通り")
+        cur = [v for v in vs if v["current"]]
+        self.assertEqual(len(cur), 1)
+        self.assertEqual((cur[0]["slm"], cur[0]["tsr"]), (1.95, 1.6))
+        keep_tp = next(v for v in vs if v["keep"] == "tp")
+        self.assertAlmostEqual(keep_tp["tp_atr"], 1.95 * 1.6, places=2, msg="TPを今の位置に保てていない")
+        self.assertIs(F.P, F.PARAMS["mtf"], "検証の後に設定が戻っていない")
+        self.assertIsNone(F.TRADE_SINK)
+        for v in vs:
+            self.assertIn("tp_sl", v); self.assertIn("advice", v)
+        B = self.B
+        c = {"avg_r": 0.0, "h1": 0.0, "h2": 0.0, "ci_lo": -0.1}
+        self.assertTrue(B.sl_sweep_better({"avg_r": .02, "h1": .01, "h2": .03, "ci_lo": -0.09}, c))
+        self.assertFalse(B.sl_sweep_better({"avg_r": .05, "h1": -.01, "h2": .1, "ci_lo": 0}, c), "片方の半分が悪いのに採用")
+        self.assertFalse(B.sl_sweep_better({"avg_r": .02, "h1": .01, "h2": .03, "ci_lo": -0.2}, c), "下振れが大きくなるのに採用")
+        # 毎日の1年検証で消えない
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "s.json")
+        with open(tgt, "w", encoding="utf-8") as f:
+            json.dump({"modes": {}}, f)
+        with open(part, "w", encoding="utf-8") as f:
+            json.dump({"mtf": r}, f, ensure_ascii=False)
+        B.merge_sweep(part, tgt)
+        out = B.merge_previous({"modes": {}}, tgt)
+        self.assertIn("mtf", out["sl_sweep"])
+
     def test_merge_keeps_other_modes_and_daily_run_keeps_hist5(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "p.json")

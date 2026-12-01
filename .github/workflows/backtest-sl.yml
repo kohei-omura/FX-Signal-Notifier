@@ -1,0 +1,63 @@
+name: Backtest SL width (5 years)
+
+# 損切り幅（SL）を何通りか変えて5年分で比べる（手動で回す）。
+# 足は「Backtest 5 years」が貯めたデューカスコピーのキャッシュをそのまま使う（取り直さない）。
+# 候補と採用の条件は engine/backtest.py の SL_SWEEP に先に決めてある。
+
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: '検証するモード（例: mtf）'
+        type: string
+        default: 'mtf'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - name: Run SL width sweep
+        env:
+          BACKTEST_MODES: slsweep
+          SWEEP_MODES: ${{ inputs.modes || 'mtf' }}
+          SWEEP_OUT: sl_sweep.json
+        run: python engine/backtest.py
+      - name: Merge into backtest.json and push
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          cp sl_sweep.json /tmp/sl_sweep.json
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/backtest.py merge-sweep /tmp/sl_sweep.json
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: update SL sweep [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0
