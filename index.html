@@ -2401,6 +2401,19 @@ function posCard(p,i){const cls=p.pips==null?'':(p.pips>=0?'up':'down'),sideTxt=
       <div class="er" style="opacity:.7">建てた時点で確定した値です。シグナル一覧のTP/SL目安が動いてもGMOの注文を入れ直す必要はありません</div>
       <button class="qabtn" data-oco="${escHtml(_ocoTxt)}" onclick="copyTxt(this.dataset.oco)">📋 OCO価格をコピー</button></div>`;
   }
+  // TPを伸ばした建玉（サーバーの「🚀 TPを伸ばす」通知を送った後）。GMOのOCOをこの価格に直す
+  let extBox='';
+  try{
+    const so=((S&&S.open_positions)||[]).find(o=>o.id===p.id);
+    if(so&&so.ext){
+      const _t=so.ext_tp!=null?so.ext_tp:'—', _s=so.ext_sl!=null?so.ext_sl:'—';
+      const _txt=`${p.symbol.replace('_','/')} ${p.side==='long'?'買い':'売り'} 指値TP ${_t} / 逆指値SL ${_s}`;
+      extBox=`<div class="entry up"><div class="ev">🚀 TP延長中（${so.ext>=2?'元のTPを越えた・逆指値を引き上げ済み':'元のTPの手前'}）</div>
+        <div class="er" style="font-size:14px">指値TP <b>${_t}</b> ／ 逆指値SL <b>${_s}</b></div>
+        <div class="er" style="opacity:.7">GMOのOCOをこの価格に直してください。上の「発注レベル」は建てた時の値です</div>
+        <button class="qabtn" data-oco="${escHtml(_txt)}" onclick="copyTxt(this.dataset.oco)">📋 新しいOCO価格をコピー</button></div>`;
+    }
+  }catch(e){}
   const adv=posAdvice(p);
   const advBox=adv?`<div class="entry ${adv.cls}"><div class="ev">${adv.label}</div><div class="er">${adv.reason}${
     adv.cross?`<br><span style="opacity:.7">※<b>${MODE_LABEL[adv.pm]||adv.pm}</b>で建てた玉なので、画面のスタイルに関係なく${MODE_LABEL[adv.pm]||adv.pm}の物差しで判定しています${adv.src==='server'?'（サーバーの判定・約5分ごと）':''}</span>`:''}</div></div>`:'';
@@ -2411,7 +2424,7 @@ function posCard(p,i){const cls=p.pips==null?'':(p.pips>=0?'up':'down'),sideTxt=
       if(_el>2*_st7.tpMin)_tsBox=`<div class="entry down"><div class="er">⏱ 想定の2倍膠着中（想定${holdTxt(_st7.tpMin)}／経過${holdTxt(Math.round(_el))}）。統計の前提から外れています＝手仕舞いサインに特に注意</div></div>`;}}
   return`<div class="card" data-posid="${p.id}" style="animation-delay:${i*60}ms"><div class="pcard-winflash" id="pwf_${p.id}"></div><div class="row"><span class="sym">${p.symbol.replace('_','/')} <span class="pside ${p.side}">${sideTxt}</span></span><span class="tag">建値 ${p.entry}</span></div>
     <div class="row" style="margin-top:10px"><span class="pnl ${cls}">${yen(p.yen)}</span><span class="pnl ${cls}" style="font-size:15px">${pips(p.pips)}</span></div>
-    ${pp.html}${bar}${ocoBox}${advBox}${_tsBox}<div class="pmeta"><span>現在 <b>${fmt(p.current)}</b></span><span>数量 <b>${p.lot.toLocaleString()}</b></span></div>
+    ${pp.html}${bar}${ocoBox}${extBox}${advBox}${_tsBox}<div class="pmeta"><span>現在 <b>${fmt(p.current)}</b></span><span>数量 <b>${p.lot.toLocaleString()}</b></span></div>
     <div class="pact"><button class="btn up sm" onclick="toggleClose('${p.id}')">決済して記録</button><button class="btn ghost sm" onclick="delPos('${p.id}')">削除</button></div>
     <div class="reasons" style="opacity:.7;font-size:11px">GMOで決済したら「決済して記録」で残すか、あとでツール画面にCSVを取り込んでください</div>
     <div class="closebox hide" id="cb_${p.id}"><input class="inp" id="cp_${p.id}" inputmode="decimal" placeholder="実際の約定価格（買→売値/売→買値）"><button class="btn up sm" onclick="doClose('${p.id}')">確定</button></div></div>`;}

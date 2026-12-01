@@ -7329,5 +7329,79 @@ class TpExtendSimTest(unittest.TestCase):
         self.assertAlmostEqual(r["x_ext1"], tsr + 1.0)
         self.assertAlmostEqual(r["x_run"], tsr + 1.2 - 0.5)
 
+class TpExtendLiveTest(RunTestCase):
+    """TPの手前で伸ばす通知（本番）。①90%でTPを+2R先へ・逆指値をTPの半分へ ②元のTPを越えたら逆指値を元のTP−0.2Rへ。"""
+    P0 = {"id": "x1", "symbol": "USD_JPY", "side": "long", "entry": 100.0, "lot": 1000,
+          "tp_pips": 36.0, "sl_pips": 20.0, "status": "open", "mode": "swing"}     # tsr 1.8, 1R=0.20円
+
+    def info(self, cur):
+        return F.position_pl(self.P0, {"USD_JPY": {"bid": cur, "ask": cur + 0.003}})
+
+    def test_stage1_at_90_percent(self):
+        cur = 100.0 + 0.95 * 1.8 * 0.2                      # TPまで95%
+        st, msg, ext = F.tp_ext_message(0, self.P0, self.info(cur), "long", "swing", cur)
+        self.assertEqual(st, 1)
+        self.assertIn("🚀 TPを伸ばす [swing] USD_JPY (買い)", msg)
+        self.assertAlmostEqual(ext["tp"], round(100.0 + (1.8 + 2.0) * 0.2, 3))
+        self.assertAlmostEqual(ext["sl"], round(100.0 + 0.9 * 0.2, 3))
+        self.assertIn(str(ext["tp"]), msg); self.assertIn(str(ext["sl"]), msg)
+
+    def test_no_signal_below_trigger_or_after_tp_was_passed(self):
+        cur = 100.0 + 0.8 * 1.8 * 0.2
+        self.assertEqual(F.tp_ext_message(0, self.P0, self.info(cur), "long", "swing", cur)[:2], (0, None))
+        # 回の合間に元のTPを越えていた＝OCOが約定しているはず
+        mfe = 100.0 + 1.9 * 0.2
+        self.assertEqual(F.tp_ext_message(0, self.P0, self.info(100.3), "long", "swing", mfe)[:2], (0, None))
+        # 対象外のモード
+        cur = 100.0 + 0.95 * 1.8 * 0.2
+        self.assertEqual(F.tp_ext_message(0, self.P0, self.info(cur), "long", "scalp", cur)[:2], (0, None))
+
+    def test_stage2_after_crossing_and_keeps_higher_lock(self):
+        mfe = 100.0 + 1.85 * 0.2; cur = 100.0 + 1.7 * 0.2
+        st, msg, ext = F.tp_ext_message(1, self.P0, self.info(cur), "long", "swing", mfe)
+        self.assertEqual(st, 2)
+        self.assertAlmostEqual(ext["sl"], round(100.0 + 1.6 * 0.2, 3), msg="元のTPの0.2R下")
+        # トレールの方が上なら、そちらを下回る位置へは下げない
+        st, msg, ext = F.tp_ext_message(1, self.P0, self.info(cur), "long", "swing", mfe, lock_r=1.65)
+        self.assertAlmostEqual(ext["lock_r"], 1.65)
+        # もう一段上げた後は何も出さない
+        self.assertEqual(F.tp_ext_message(2, self.P0, self.info(cur), "long", "swing", mfe)[1], None)
+
+    def test_sell_side(self):
+        p = dict(self.P0, side="short")
+        cur = 100.0 - 0.95 * 1.8 * 0.2
+        info = F.position_pl(p, {"USD_JPY": {"bid": cur - 0.003, "ask": cur}})
+        st, msg, ext = F.tp_ext_message(0, p, info, "short", "swing", cur)
+        self.assertEqual(st, 1)
+        self.assertIn("(売り)", msg)
+        self.assertLess(ext["tp"], 100.0 - 1.8 * 0.2, "売りなら伸ばしたTPは元のTPより下")
+        self.assertLess(ext["sl"], 100.0)
+
+    def test_check_positions_sends_once_and_uses_extended_tp(self):
+        for name in ("position_advice", "score_pair", "mtf_basis"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        seen_tp = []
+        def adv(p, t, sc, mfe=None):
+            seen_tp.append(F._tp_sl_prices(p)[0])
+            cur = t[p["symbol"]]["bid"]
+            return {"level": "hold", "label": "🟢 ホールド", "reason": "x", "mfe": max(cur, mfe or cur)}
+        F.position_advice = adv
+        F.score_pair = lambda s: {}
+        F.mtf_basis = lambda s, side: None
+        data = {"positions": [dict(self.P0)]}
+        cur = 100.0 + 0.95 * 1.8 * 0.2
+        tk = {"USD_JPY": {"bid": cur, "ask": cur + 0.003}}
+        mail, line, amap, ev = F.check_positions(data, tk, {}, market_open=True)
+        self.assertTrue(any("🚀 TPを伸ばす" in m for m in mail))
+        self.assertTrue(any(k == "exit" and "🚀" in m for k, m in line), "LINEに乗っていない")
+        self.assertIn(("ext", "USD_JPY"), ev)
+        a = amap["x1"]; self.assertEqual(a["ext"], 1)
+        prev = {"x1": {"mfe": a["mfe"], "lock_r": a["lock_r"], "ext": a["ext"], "ext_tp": a["ext_tp"],
+                       "ext_sl": a["ext_sl"], "adv_level": a["level"]}}
+        mail, line, amap, ev = F.check_positions(data, tk, prev, market_open=True)
+        self.assertFalse(any("🚀" in m for m in mail), "同じ段階で二度送っている")
+        self.assertAlmostEqual(seen_tp[-1], a["ext_tp"], msg="伸ばした後も元のTPで判定している")
+        self.assertIn("🚀TP延長", F.mail_subject([], [("ext", "USD_JPY")], 0))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

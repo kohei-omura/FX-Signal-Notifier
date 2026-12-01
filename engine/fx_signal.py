@@ -89,6 +89,18 @@ NOTIFY_POSITION_TO_LINE = False
 # 実際の取引131件(9〜10月)の再現でも、10月は -13.8R → trail10 で -6.1R だった。
 EXIT_RULE = {"mtf": "advice", "day": "be05_trail", "swing": "be05_trail"}
 LOCK_STEP_R = 0.3     # トレールの通知は、SLを前回より0.3R以上上げられる時だけ（通知が多くなりすぎないように）
+# TPの手前で「TPを伸ばす」（使う人の発案・2026-12-01）。指値TPに届くのは稀なので、届きそうな時の伸びを取る。
+#   ① 含み益がTPまでの90%に来たら: 指値TPを +2R 先へ、逆指値を TPの半分 へ
+#   ② 元のTPを越えたら: 逆指値を 元のTP−0.2R へ（逆指値は今の値より不利な側にしか置けないので、越えてから）
+# 5年検証（デューカスコピー・今の降り方と組み合わせ・同じ取引で比較）で、3モードとも前半・後半の両方で上回った:
+#   mtf   +0.007R → +0.018R（前半 +0.004→+0.016 / 後半 +0.010→+0.020。6年すべてで上）
+#   swing +0.018R → +0.019R（前半 +0.049→+0.050 / 後半 -0.014→-0.013）
+#   day   -0.023R → -0.020R（前半 -0.018→-0.015 / 後半 -0.027→-0.025。デイは伸ばしても負けが確定のまま）
+TP_EXT_MODES = ("mtf", "swing", "day")
+TP_EXT_TRIGGER_LIVE = 0.9      # 検証の TP_EXT_TRIGGER と同じ
+TP_EXT_NEW_TP_R = 2.0
+TP_EXT_BUF_R = 0.2
+NOTIFY_TP_EXT_TO_LINE = True   # 急ぐ通知（その場で注文を直す）なのでLINEへ
 NOTIFY_EXIT_TO_LINE = True
 # mtf の保有中に「入った根拠（上位足の向き）」が弱まった・なくなった・戻った時はLINEにも送る。
 # OCOでは拾えない情報で、判断に使うのはこちら。状態が変わった時の1通だけ。
@@ -3093,7 +3105,8 @@ def load_prev_state():
             if op.get("id"):
                 out[op["id"]] = {"adv_level": op.get("adv_level"), "mfe": op.get("mfe"),
                                  "basis": op.get("basis"), "lock_r": op.get("lock_r"),
-                                 "overstay": op.get("overstay")}
+                                 "overstay": op.get("overstay"), "ext": op.get("ext"),
+                                 "ext_tp": op.get("ext_tp"), "ext_sl": op.get("ext_sl")}
     except Exception:
         pass
     return out
@@ -3311,6 +3324,55 @@ def lock_message(rule, prev_lock, p, info, side, mode, mfe_price):
     return stop_r, msg
 
 
+def tp_ext_message(prev_stage, p, info, side, mode, mfe_price, lock_r=None):
+    """TPの手前で伸ばす合図。段階が進む時だけ通知文を返す。
+       戻り値: (段階 0/1/2, 通知文 or None, {"tp":新TP価格, "sl":逆指値価格, "lock_r":逆指値の位置R})"""
+    stage = int(prev_stage or 0)
+    try:
+        entry = float(p["entry"]); slp = float(p.get("sl_pips") or 0)
+    except (KeyError, TypeError, ValueError):
+        return stage, None, {}
+    tp0, _ = _tp_sl_prices(p)
+    if slp <= 0 or mfe_price is None or tp0 is None or mode not in TP_EXT_MODES:
+        return stage, None, {}
+    d = 1 if side == "long" else -1
+    risk = slp * PIP_SIZE
+    tsr = (tp0 - entry) * d / risk
+    if tsr <= 0:
+        return stage, None, {}
+    best_r = (float(mfe_price) - entry) * d / risk
+    cur_r = (float(info["current"]) - entry) * d / risk
+    px = lambda r: round(entry + d * r * risk, 3)
+    new_tp = px(tsr + TP_EXT_NEW_TP_R)
+    sideJ = "買い" if side == "long" else "売り"
+    head = f"🚀 TPを伸ばす [{mode}] {info['symbol']} ({sideJ})\n"
+    tail = (f"  建値:{info['entry']} → 現在:{info['current']} / {info['pips']:+}pips / {info['yen']:+,}円\n"
+            f"  ※5年検証で、TP/SLまで放置・今の降り方だけ、のどちらより前半・後半とも成績が良かった持ち方です")
+    if stage == 0:
+        # 回の合間に元のTPを越えていたら、OCOが約定しているはず。伸ばす合図は出さない
+        if best_r < TP_EXT_TRIGGER_LIVE * tsr or best_r >= tsr:
+            return 0, None, {}
+        stop_r = max(tsr * 0.5, lock_r if lock_r is not None else -1.0)
+        if cur_r <= stop_r:
+            return 0, None, {}
+        msg = (head + f"  TPまで{best_r / tsr * 100:.0f}%まで来ました。届いても終わりにせず、伸びた分を取りにいきます。\n"
+               f"  ① 指値TPを {tp0:.3f} → {new_tp}（+{tsr + TP_EXT_NEW_TP_R:.1f}R）へ\n"
+               f"  ② 逆指値SLを {px(stop_r)}（建値+{stop_r:.1f}R）へ。ここから戻っても利益が残ります\n"
+               f"  元のTP {tp0:.3f} を越えたら、逆指値をもう一段上げる通知を送ります\n" + tail)
+        return 1, msg, {"tp": new_tp, "sl": px(stop_r), "lock_r": round(stop_r, 2)}
+    if stage == 1:
+        keep = {"tp": new_tp}
+        if best_r < tsr:
+            return 1, None, keep
+        stop_r = max(tsr - TP_EXT_BUF_R, lock_r if lock_r is not None else -1.0)
+        if cur_r <= stop_r:
+            return 1, None, keep
+        msg = (head + f"  元のTP {tp0:.3f} を越えました。\n"
+               f"  逆指値SLを {px(stop_r)}（建値+{stop_r:.1f}R・元のTPの少し下）へ上げてください。指値TPは {new_tp} のまま\n" + tail)
+        return 2, msg, {"tp": new_tp, "sl": px(stop_r), "lock_r": round(stop_r, 2)}
+    return stage, None, {"tp": new_tp}
+
+
 def check_positions(data, ticker, prev_state=None, stats=None, market_open=True):
     """保有ポジションを評価して通知メッセージと判定マップを返す。
        戻り値は (mail_msgs, line_msgs, advice_map, pos_events)。
@@ -3328,9 +3390,11 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
         prev = prev_state.get(p.get("id"), {})
         # 建てたときのモードの物差しで見る。混在運用でここを取り違えると、
         # スイング建玉が15分足のATRで測られて早々に利確推奨になる。
+        # TPを伸ばした後は、伸ばした先をTPとして見る（元のTPを越えても「TP到達」にしない）
+        p_eval = dict(p, tp=prev["ext_tp"]) if (prev.get("ext") and prev.get("ext_tp") is not None) else p
         with use_mode(pos_mode(p)) as pmode:
             sc = score_pair(p["symbol"])
-            adv = position_advice(p, ticker, sc, prev.get("mfe"))
+            adv = position_advice(p_eval, ticker, sc, prev.get("mfe"))
         if adv:
             adv["mode"] = pmode
         print(f"[INFO] {info['symbol']} {side} 建値{info['entry']} 現在{info['current']} "
@@ -3374,6 +3438,26 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                 mail_msgs.append(msg)
                 line_msgs.append(("exit", msg))
                 pos_events.append(("lock", info["symbol"]))
+        if adv and market_open:
+            try:
+                stage, emsg, ext = tp_ext_message(prev.get("ext"), p, info, side, adv.get("mode"),
+                                                  adv.get("mfe"), adv.get("lock_r", prev.get("lock_r")))
+            except Exception as e:
+                warn(f"TP延長の判定に失敗 {p.get('symbol')}: {e}", tag="tp-ext", surface=False)
+                stage, emsg, ext = prev.get("ext") or 0, None, {}
+            adv["ext"] = stage or None
+            adv["ext_tp"] = ext.get("tp", prev.get("ext_tp"))
+            adv["ext_sl"] = ext.get("sl", prev.get("ext_sl"))
+            if ext.get("lock_r") is not None:
+                # 次の🔒（トレール）は、ここで上げた位置からさらに上がる時だけ出す
+                adv["lock_r"] = max(ext["lock_r"], adv.get("lock_r") if adv.get("lock_r") is not None else -1.0)
+            if emsg:
+                mail_msgs.append(emsg)
+                if NOTIFY_TP_EXT_TO_LINE:
+                    line_msgs.append(("exit", emsg))
+                pos_events.append(("ext", info["symbol"]))
+        elif adv:
+            adv["ext"], adv["ext_tp"], adv["ext_sl"] = prev.get("ext"), prev.get("ext_tp"), prev.get("ext_sl")
         if adv:
             adv["symbol"] = info["symbol"]
             advice_map[p.get("id")] = adv
@@ -3611,7 +3695,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                            "mfe":adv.get("mfe"), "profit_atr":adv.get("profit_atr"),
                            "mode":adv.get("mode"), "basis":adv.get("basis"),
                            "basis_label":adv.get("basis_label"), "lock_r":adv.get("lock_r"),
-                           "overstay":adv.get("overstay")})
+                           "overstay":adv.get("overstay"), "ext":adv.get("ext"),
+                           "ext_tp":adv.get("ext_tp"), "ext_sl":adv.get("ext_sl")})
             open_pos.append(op)
         elif p.get("status") == "closed":
             closed_pos.append({k:p.get(k) for k in
@@ -3713,6 +3798,8 @@ def mail_subject(sig_events, pos_events, level_count):
             bits.append(f"{mark} " + "・".join(f(x) for x in got))
     if pick("overstay"):
         bits.append("⏱保有2倍超 " + "・".join(f(x) for x in pick("overstay")))
+    if pick("ext"):
+        bits.append("🚀TP延長 " + "・".join(f(x) for x in pick("ext")))
     if pick("lock"):
         bits.append("🔒利益確保 " + "・".join(f(x) for x in pick("lock")))
     for lv, mark in (("basis_gone", "⛔根拠消失"), ("basis_weak", "⚠️根拠弱化"), ("basis_back", "✅根拠回復")):
