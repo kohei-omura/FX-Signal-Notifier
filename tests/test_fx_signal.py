@@ -6302,6 +6302,29 @@ class LinePendingTest(RunTestCase):
         F.main()
         self.assertEqual(len(sent), 2)
 
+    def test_deleted_position_is_not_resent_and_file_is_kept(self):
+        """2026-12-01: 建玉を消した後も同じ🔒の再送が5分ごとに届いた。控えは建玉が無ければ捨てる。
+           送り終えても控えのファイルは消さない（消すと Actions が状態を保存できなくなった）。"""
+        sent = []
+        F.notify_line = lambda text: (sent.append(text), len(sent) > 1)[1]
+        F.main()
+        self.assertEqual(len(F.load_line_pending()), 1)
+        self.write(F.POSITIONS_FILE, {"positions": []})          # 建玉を削除
+        self.reset_caches()
+        F.main()
+        self.assertFalse(any("再送" in t for t in sent[1:]), "削除した建玉の🔒を再送している")
+        self.reset_caches()
+        F.save_line_pending([])
+        self.assertTrue(os.path.exists(F.LINE_PENDING_FILE), "控えのファイルを消している")
+        self.assertEqual(F.load_line_pending(), [])
+
+    def test_pending_matches_long_short(self):
+        pos = [{"symbol": "AUD_JPY", "side": "short", "status": "open"}]
+        self.assertTrue(F.pending_still_held("🔒 利益を守る [swing] AUD_JPY (売り)", pos))
+        self.assertFalse(F.pending_still_held("🔒 利益を守る [swing] AUD_JPY (買い)", pos))
+        self.assertFalse(F.pending_still_held("🔒 利益を守る [swing] AUD_JPY (売り)",
+                                              [dict(pos[0], status="closed")]))
+
     def test_old_items_are_dropped(self):
         old = int(datetime.datetime.now(F.JST).timestamp()) - (F.LINE_PENDING_TTL_MIN + 5) * 60
         F.save_line_pending([{"text": "古い🔒", "at": old}])
@@ -7003,6 +7026,63 @@ class Hist5SessionTest(RunTestCase):
         self.addCleanup(setattr, F, "_now_ts", F._now_ts)
         F._now_ts = lambda: datetime.datetime(2026, 11, 25, 6, 30, tzinfo=F.JST).timestamp()
         self.assertEqual(F.hist5_session_line("mtf"), "", "ロールオーバー中に検証の値を添えている")
+
+class LineBudgetTest(RunTestCase):
+    """LINEは月200通。急ぐ通知だけをLINEへ、1日の配分を超えたらエントリーはメールだけ。"""
+
+    def test_weekdays_and_budget(self):
+        d = datetime.date(2026, 12, 1)                       # 火曜。12月の平日は残り23日
+        self.assertEqual(F._weekdays_left(d), 23)
+        self.assertEqual(F._weekdays_left(datetime.date(2026, 12, 26)), 4)   # 土曜→28〜31日
+        lq = {"used": 0, "limit": 200, "day": "2026-12-01", "day_start": 0}
+        b = F.line_day_budget(lq, d)
+        self.assertEqual(b["budget"], (200 - F.LINE_RESERVE) // 23)
+        self.assertTrue(b["entry_ok"])
+        b = F.line_day_budget(dict(lq, used=8), d)
+        self.assertEqual((b["today"], b["entry_ok"]), (8, False))
+        # 前日の記録しか無い時は、前日までの数を今日の起点にする
+        b = F.line_day_budget({"used": 50, "limit": 200, "day": "2026-11-30", "day_start": 40}, d)
+        self.assertEqual(b["today"], 0)
+        self.assertIsNone(F.line_day_budget(None, d))
+
+    def test_day_start_is_kept_through_the_day_and_resets_monthly(self):
+        month = datetime.datetime.now(F.JST).strftime("%Y-%m")
+        self.write(F.LINE_QUOTA_FILE, {"month": month, "used": 30, "limit": 200, "day": "2000-01-01"})
+        F.save_line_quota(33, 200)                       # 今日の最初の記録＝前日までの30が起点
+        F.save_line_quota(35, 200)
+        q = F.load_line_quota()
+        self.assertEqual((q["used"], q["day_start"]), (35, 30), "その日の起点が動いている")
+        self.write(F.LINE_QUOTA_FILE, dict(q, day="2000-01-01"))
+        F.save_line_quota(36, 200)
+        self.assertEqual(F.load_line_quota()["day_start"], 35, "日付が変わったのに起点を取り直していない")
+        self.write(F.LINE_QUOTA_FILE, dict(q, month="2000-01", day="2000-01-31"))
+        F.save_line_quota(2, 200)
+        self.assertEqual(F.load_line_quota()["day_start"], 0, "月が変わったのに前月の数を起点にしている")
+
+    def test_reference_signals_go_to_mail_only(self):
+        self.assertFalse(F.NOTIFY_SUB_TO_LINE)
+
+    def test_entries_held_back_after_budget_but_lock_still_goes(self):
+        sent, mails = [], []
+        for name in ("notify_line", "notify_mail", "check_line_quota", "line_day_budget"):
+            self.addCleanup(setattr, F, name, getattr(F, name))
+        os.environ["LINE_CHANNEL_ACCESS_TOKEN"] = "x"
+        self.addCleanup(os.environ.pop, "LINE_CHANNEL_ACCESS_TOKEN", None)
+        F.notify_line = lambda t: (sent.append(t), True)[1]
+        F.notify_mail = lambda sub, body: (mails.append(body), True)[1]
+        F.check_line_quota = lambda token=None: (100, 200)
+        F.line_day_budget = lambda lq, today=None: {"budget": 8, "today": 8, "entry_ok": False}
+        self.write(F.MODE_FILE, {"mode": "mtf"})
+        self.write(F.POSITIONS_FILE, {"positions": []})
+        for name in ("entry_side", "mtf_view", "spread_blocks_entry", "market_is_open"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        F.entry_side = lambda s_, t_, r_, th_, aligned=None, pullback=None: ("買い" if s_ == "USD_JPY" else None)
+        F.mtf_view = lambda symbol: {"aligned": 1, "label": "1h↑ / 4h↑"}
+        F.spread_blocks_entry = lambda sp, sl_pips: None
+        F.market_is_open = lambda: True
+        F.main()
+        self.assertEqual(sent, [], "配分を使い切ったのにエントリーをLINEへ送っている")
+        self.assertTrue(any("USD_JPY" in m for m in mails), "メールには届けること")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

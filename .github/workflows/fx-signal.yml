@@ -46,10 +46,18 @@ jobs:
           # 存在するファイルだけをaddする。entry_log.json（エントリー記録簿）は
           # 最初のポジション登録まで生成されないため、無条件addだと exit 128 で失敗する。
           for f in data/status.json data/positions.json data/entry_log.json data/forward_close.json data/sub_signals.json data/near_miss.json data/quote_hist.json data/line_pending.json data/hold_stats.json data/signal_seen.json data/line_quota.json; do
-            if [ -f "$f" ]; then git add "$f"; fi
+            # 消えたファイル（送り終えた line_pending.json など）も「削除」として保存する。
+            # 2026-12-01 0:00〜2:20 は削除を保存できず、rebase が「未保存の変更あり」で止まり、
+            # 状態が毎回巻き戻って同じ再送が5分ごとに届いた（画面も「更新停止」になった）。
+            if [ -f "$f" ] || git ls-files --error-unmatch "$f" >/dev/null 2>&1; then git add -A -- "$f"; fi
           done
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git commit -m "auto: update state [skip ci]"
+          # 保存対象外の変更が残っていると rebase できない。中身を記録してから捨てる（保存対象は上でコミット済み）
+          if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard data)" ]; then
+            echo "::warning::保存対象外の変更を破棄します"; git status --short
+            git checkout -- . && git clean -fdq -- data
+          fi
           # 通知は前ステップで送信済み。状態保存(status.json)が競合しても“失敗にしない”。
           # 競合時はアプリ側(リモートのpositions.json=追加/決済)を優先し、今回の保存は見送る（次回再生成）。
           for i in 1 2 3; do
@@ -62,7 +70,7 @@ jobs:
             else
               git rebase --abort 2>/dev/null || true
               git reset --hard "origin/${GITHUB_REF_NAME}"
-              echo "conflict: skip state save this cycle (regenerates next run)"; exit 0
+              echo "::warning::conflict: skip state save this cycle (regenerates next run)"; exit 0
             fi
             echo "push retry $i"; sleep 4
           done

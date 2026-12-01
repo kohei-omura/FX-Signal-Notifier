@@ -2552,7 +2552,8 @@ function renderLineQuota(){
   var left=Math.max(0,q.limit-q.used), res=q.reserve||10;
   var cls=left<=res?'lq-low':(q.used>=q.limit*0.8?'lq-mid':'');
   el.innerHTML='<span class="lq '+cls+'" title="'+escHtml('LINE '+q.used+'/'+q.limit+'通（'+(q.at||'')+' 時点）')+'">'
-    +'LINE 残り<b>'+left+'</b>通'+(left<=res?'・🔒優先':'')+'</span>';
+    +'LINE 残り<b>'+left+'</b>通'+(left<=res?'・🔒優先':'')
+    +(q.budget!=null&&left>res?'・今日 '+(q.today||0)+'/'+q.budget+(q.entry_ok===false?'（以降メール）':''):'')+'</span>';
 }
 function renderRiskBar(){
   var el=document.getElementById('riskcap'); if(!el) return;
@@ -3543,8 +3544,13 @@ function liveNotifyBlock(mode){
   if(!screen||!MODES.includes(screen))return '画面のスタイルが確定していないため送信していません';
   if(!MODEJSON||!MODES.includes(MODEJSON))
     return '運用モード(mode.json)を確認できていないため送信していません';
-  if(MODEJSON===screen)return null;
-  return `画面が「${MODE_LABEL[screen]||screen}」・運用は「${MODE_LABEL[MODEJSON]||MODEJSON}」で食い違っているため送信していません`;
+  if(MODEJSON!==screen)
+    return `画面が「${MODE_LABEL[screen]||screen}」・運用は「${MODE_LABEL[MODEJSON]||MODEJSON}」で食い違っているため送信していません（画面を「${MODE_LABEL[MODEJSON]||MODEJSON}」に戻すと送ります）`;
+  // 月200通の枠を月末まで残すため、サーバーが決めた「今日の配分」を使い切ったらLINEへは送らない
+  // （サーバーの通知と同じ物差し。🔒利益を守る・根拠の変化はサーバーが取り置きから送る）
+  const L=S&&S.line;
+  if(L&&L.entry_ok===false) return `今日のLINEの配分（${L.budget}通）を使い切ったため送信していません（画面とメールには出ます）`;
+  return null;
 }
 
 async function notifyLive(text){

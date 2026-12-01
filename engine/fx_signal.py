@@ -66,6 +66,9 @@ TP_SL_RATIO = 1.5
 LINE_ENABLED = True             # LINE無料枠が復活したのでON。枠が厳しくなったらFalseで全停止できる
 NOTIFY_ENTRY_TO_LINE = True     # エントリーシグナルをLINEへ
 NOTIFY_ENTRY_TO_MAIL = True     # エントリーシグナルをメールへ
+# 別モードの「🔎参考」はメールだけ。運用していない戦略で急ぐ理由が無く、
+# 2026-11-10〜11 はLINEの24通のうち9通がこれだった（月200通の枠を半月で使い切った主因）。
+NOTIFY_SUB_TO_LINE = False
 # 保有中の 🎯利確推奨 / 🛑損切り推奨 はメールだけ。エントリー直後にTP/SLのOCOを入れる運用なので、
 # LINEに来ても既に注文が入っている（2026-10-05に一度Trueにしたが、使う人の運用に合わず戻した）。
 NOTIFY_POSITION_TO_LINE = False
@@ -3497,7 +3500,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         **({"hist5": hist5_table()} if hist5_table() else {}),
         **({"hist5_sess": {m: hist5_sessions(m) for m in load_hist5()}} if load_hist5() else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
-                     "reserve": LINE_RESERVE}} if lq else {}),
+                     "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
     }
     # 異常があった回だけ載せる（正常時にキーを増やして毎回コミットを起こさない）。
@@ -3586,7 +3589,7 @@ def mail_subject(sig_events, pos_events, level_count):
 # 対象は「利益を守る」と「根拠の変化」だけ（古くなるとかえって誤解を招くので3時間で捨てる）。
 # 新規エントリーの合図は鮮度が命なので、ここでは扱わない。
 LINE_PENDING_FILE = data_path("line_pending.json")
-LINE_PENDING_TTL_MIN = 180
+LINE_PENDING_TTL_MIN = 30     # LINEは「今動けば間に合う」ものだけ。古い再送は誤解のもと（メールには届いている）
 LINE_QUOTA_WARN = 0.8        # 月の上限の何割を超えたら画面に警告するか
 # LINEの残りがこの通数以下になったら、エントリーと参考の合図はメールだけにして、
 # 残りを🔒利益を守る通知・根拠の変化（OCOでは拾えないもの）のために取っておく。
@@ -3606,14 +3609,20 @@ def load_line_pending(now_ts=None):
 
 
 def save_line_pending(items):
-    if not items:
-        if os.path.exists(LINE_PENDING_FILE):
-            try:
-                os.remove(LINE_PENDING_FILE)
-            except OSError:
-                pass
-        return
-    write_json(LINE_PENDING_FILE, {"items": items})
+    # 空でもファイルは消さない。消すと Actions の保存で「削除」を拾えず、状態の保存が丸ごと止まった
+    # （2026-12-01 0:00〜2:20。控えが残り続け、同じ再送が5分ごとにLINEへ届いた）
+    write_json(LINE_PENDING_FILE, {"items": list(items or [])})
+
+
+def pending_still_held(text, positions):
+    """再送の控えが、まだ持っている建玉のものか。削除・決済した建玉の🔒を送り続けないため。"""
+    for p in positions or []:
+        if (p.get("status") or "open") != "open":
+            continue
+        side = {"long": "買い", "short": "売り"}.get(p.get("side"), p.get("side"))
+        if f"{p.get('symbol')} ({side})" in text:
+            return True
+    return False
 
 
 def check_line_quota(token=None):
@@ -3639,10 +3648,21 @@ def check_line_quota(token=None):
 
 
 def save_line_quota(used, limit):
-    """最後に分かったLINEの送信数。画面の表示と、送らない回の警告に使う（APIは送る回だけ叩く）。"""
+    """最後に分かったLINEの送信数。画面の表示と、送らない回の警告に使う（APIは送る回だけ叩く）。
+       その日の最初に分かった数を day_start に残す（1日の配分＝今日あと何通使えるかの基準）。"""
     now = datetime.datetime.now(JST)
+    month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
+    prev = read_json(LINE_QUOTA_FILE) if os.path.exists(LINE_QUOTA_FILE) else None
+    prev = prev if isinstance(prev, dict) else {}
+    if prev.get("day") == day and prev.get("day_start") is not None:
+        day_start = int(prev["day_start"])
+    elif prev.get("month") == month and prev.get("used") is not None:
+        day_start = min(int(prev["used"]), int(used))      # 前日までに使った数
+    else:
+        day_start = 0                                       # 月が変わった＝枠が戻った
     try:
-        write_json(LINE_QUOTA_FILE, {"month": now.strftime("%Y-%m"), "used": int(used), "limit": int(limit),
+        write_json(LINE_QUOTA_FILE, {"month": month, "used": int(used), "limit": int(limit),
+                                     "day": day, "day_start": day_start,
                                      "at": now.strftime("%Y-%m-%d %H:%M JST")})
     except Exception as e:
         warn(f"LINEの送信数を保存できませんでした: {e}", tag="line-quota-save", surface=False)
@@ -3656,6 +3676,30 @@ def load_line_quota():
     if not d.get("limit") or d.get("used") is None:
         return None
     return d
+
+
+def _weekdays_left(today):
+    """今日から月末までの平日（FXが開いている日）の数。今日が土日でも1は返す。"""
+    d, n = today, 0
+    while d.month == today.month:
+        if d.weekday() < 5:
+            n += 1
+        d += datetime.timedelta(days=1)
+    return max(1, n)
+
+
+def line_day_budget(lq, today=None):
+    """今日エントリーの合図に使ってよいLINEの通数。月の上限から取り置き(LINE_RESERVE)を引き、
+       残りの平日で割る。🔒利益を守る・根拠の変化はこの配分の外（取り置きから出す）。
+       戻り値: {"budget": 今日の配分, "today": 今日使った数, "entry_ok": まだ送れるか} か None"""
+    if not lq or lq.get("limit") is None or lq.get("used") is None:
+        return None
+    today = today or datetime.datetime.now(JST).date()
+    start = lq.get("day_start") if lq.get("day") == today.strftime("%Y-%m-%d") else lq.get("used")
+    start = int(start if start is not None else lq["used"])
+    budget = max(0, int(lq["limit"]) - LINE_RESERVE - start) // _weekdays_left(today)
+    used_today = max(0, int(lq["used"]) - start)
+    return {"budget": budget, "today": used_today, "entry_ok": used_today < budget}
 
 
 def line_reserve_filter(line_parts, important, quota):
@@ -3818,7 +3862,7 @@ def main():
     # LINE: 無料枠オーバー中(LINE_ENABLED=False)は一切送らない。Trueでも保有中の最重要(take/cut)だけ。
     # LINE: シグナル通知＋mtf建玉の根拠の変化（NOTIFY_BASIS_TO_LINE）。利確/損切りはメールだけ（OCO運用のため）。
     line_parts = (((list(notify) if NOTIFY_ENTRY_TO_LINE else [])
-                   + (list(sub_parts) if NOTIFY_ENTRY_TO_LINE else [])
+                   + (list(sub_parts) if (NOTIFY_ENTRY_TO_LINE and NOTIFY_SUB_TO_LINE) else [])
                    + [t for k, t in m2_line
                       if (k == "basis" and NOTIFY_BASIS_TO_LINE) or (k == "pos" and NOTIFY_POSITION_TO_LINE)
                       or (k == "exit" and NOTIFY_EXIT_TO_LINE)])
@@ -3833,6 +3877,8 @@ def main():
     important = ([t for k, t in m2_line if (k == "basis" and NOTIFY_BASIS_TO_LINE)
                   or (k == "exit" and NOTIFY_EXIT_TO_LINE)] if LINE_ENABLED else [])
     pending = load_line_pending() if LINE_ENABLED else []
+    # 削除・決済した建玉の🔒は送り直さない（メールには元の通知が届いている）
+    pending = [x for x in pending if pending_still_held(x["text"], (data or {}).get("positions"))]
     if pending:
         have = set(line_parts)
         resend = [("（再送・前回はLINEに届きませんでした）\n" + x["text"]) for x in pending
@@ -3853,6 +3899,16 @@ def main():
         if held_back:
             warn(f"LINEの今月の残りが{q[1] - q[0]}通のため、エントリーと参考の合図はメールだけにしています"
                  f"（🔒利益を守る通知と根拠の変化は引き続きLINEへ）", tag="line-reserve")
+        else:
+            # 1日の配分を超えたら、その日のエントリーの合図はメールだけ（月末まで枠を残すため）
+            b = line_day_budget(load_line_quota())
+            if b and not b["entry_ok"]:
+                keep = [t for t in line_parts if t in set(important) or t.startswith("（再送")]
+                if len(keep) < len(line_parts):
+                    warn(f"今日のLINEの配分（{b['budget']}通）を使い切ったため、今日のエントリーの合図は"
+                         f"メールだけにしています（🔒利益を守る・根拠の変化はLINEへ）", tag="line-budget",
+                         surface=False)
+                line_parts = keep
     if line_parts:
         print("[LINE]\n" + "\n\n".join(line_parts))
         sent = notify_line(head + "\n\n".join(line_parts) + tail)
