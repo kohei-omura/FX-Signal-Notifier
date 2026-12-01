@@ -534,6 +534,11 @@ def main_hist():
 #     tp    … TP の位置は今のまま（ATR×3.12）。SLだけを動かす
 #   採用の条件: 前半・後半・全体の平均Rが、すべて今の設定より上。
 #               しかも全体の95%区間の下限が、今の設定より下がっていないこと。
+#   2026-12-01 の結果（5年・3,156〜3,930件）: 今の1.95を据え置く。
+#     OCOのままでは 2.7 が条件を満たした（-0.014R → -0.007/-0.004R）が、差は+0.01R前後で
+#     95%区間の幅(±0.04R)よりずっと小さく、9通り試した中の2つ＝偶然でも起きる差。
+#     アプリの降り方(advice)では今の1.95(+0.007R)を上回る候補は無かった。
+#     広げると勝率は上がる(39%→47%)が、同じロットなら1回の損切りの円が約1.4倍になる。
 SL_SWEEP = {"mtf": (1.3, 1.6, 1.95, 2.3, 2.7)}
 SL_SWEEP_POLICIES = ("tp_sl", "advice")
 
@@ -620,7 +625,8 @@ def main_sl_sweep():
     path = os.environ.get("SWEEP_OUT") or "sl_sweep.json"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
-    print(f"[OK] {path} に保存（{list(out)}）採用候補: {{m: r['better'] for m, r in out.items()}}")
+    print(f"[OK] {path} に保存（{list(out)}）採用候補: " + json.dumps({m: r["better"] for m, r in out.items()},
+                                                                 ensure_ascii=False))
     return out
 
 
