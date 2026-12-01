@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-01T16:45:31+09:00",
+ "updated": "2026-12-01T17:00:22+09:00",
  "closes": {
   "1788853090277|GBP_JPY|long": {
    "result": "tp",
@@ -4198,6 +4198,50 @@
     "advice": 1.4987,
     "advice_watch": 1.4987
    }
+  },
+  "1796044157265|EUR_JPY|short": {
+   "result": "sl",
+   "R": -1.0,
+   "bars": 72,
+   "held_min": 4320,
+   "fill": 173.898,
+   "exit": 174.246,
+   "closed": 1796112000000,
+   "src": "server",
+   "mode": "swing",
+   "sym": "EUR_JPY",
+   "side": "short",
+   "policies": {
+    "tp_sl": -1.0144,
+    "advice": 0.5747,
+    "advice_watch": 0.1149
+   }
+  },
+  "1796108465861|USD_JPY|long": {
+   "result": "sl",
+   "R": -1.0263,
+   "bars": 3,
+   "held_min": 180,
+   "fill": 159.968,
+   "exit": 159.773,
+   "closed": 1796114700000,
+   "src": "server",
+   "mode": "swing",
+   "sym": "USD_JPY",
+   "side": "long",
+   "policies": {
+    "tp_sl": -1.0263,
+    "advice": -1.0263,
+    "advice_watch": -1.0263
+   }
   }
+ },
+ "excused": {
+  "1796108113148|GBP_JPY|long": [
+   1796111100000
+  ],
+  "1796109262014|AUD_JPY|long": [
+   1796111100000
+  ]
  }
 }
