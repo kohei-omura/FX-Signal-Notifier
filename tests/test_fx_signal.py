@@ -5655,6 +5655,46 @@ class ToolsEntryLogMatchTest(ToolsHarness, unittest.TestCase):
         self.assertEqual(got["smark"], "🟢 エントリーOK")
 
 
+class ToolsEntryLogSyncMessageTest(ToolsHarness, unittest.TestCase):
+    """記録簿の取込メッセージ。2回目以降の取込で「建値が一致する取引がありません」と赤で出ていた（誤表示）。"""
+    LOG = [{"pos_id": "a", "symbol": "USD_JPY", "side": "買", "entry": 150.0, "logged_at": "2026-09-01 09:01:00",
+            "mode": "day", "mode_src": "position", "conf_mark": "🟢 エントリーOK"},
+           {"pos_id": "b", "symbol": "EUR_JPY", "side": "売", "entry": 170.0, "logged_at": "2026-09-01 12:00:00",
+            "mode": "mtf", "mode_src": "position"}]
+
+    def _setup(self):
+        return "__store['fxnavi_entrylog']=" + json.dumps(json.dumps(self.LOG, ensure_ascii=False)) + ";"
+
+    def test_second_attach_is_not_reported_as_mismatch(self):
+        tr = [self.trade(0, 50, entry=150.0)]
+        # ツールは読み込み時にも1回紐付ける。ここで呼ぶのは「2回目以降の取込」にあたる
+        got = self._node(self._setup(), "var b=entryLogAttach(); return [loadTrades()[0], b];", tr)
+        self.assertEqual(got[0].get("elSrc"), "entrylog")
+        self.assertEqual((got[1]["filled"], got[1]["linked"]), (0, 1), "2回目は「紐付け済み1件・新たに0件」になるはず")
+
+    def test_near_price_with_same_time_and_side_is_linked(self):
+        tr = [self.trade(3, 50, pair="EUR/JPY", side="売り", entry=170.012),     # 12:00 に建てた・1.2銭ずれ
+              self.trade(3, 50, pair="EUR/JPY", side="買い", entry=170.012),     # 売買が違う
+              self.trade(8, 50, pair="EUR/JPY", side="売り", entry=170.012)]     # 時刻が5時間違う
+        got = self._node(self._setup(), "var r=entryLogAttach(); return {r:r, t:loadTrades()};", tr)
+        self.assertEqual(got["t"][0].get("mode"), "mtf", "建値が1.2銭ずれただけで紐付かない")
+        self.assertEqual(got["r"]["linked"], 1)
+        self.assertIsNone(got["t"][1].get("mode"), "売買が違うのに紐付けている")
+        self.assertIsNone(got["t"][2].get("mode"), "時刻が離れているのに紐付けている")
+
+    def test_coverage_splits_before_and_after_the_log(self):
+        old = self.trade(0, 10)
+        old.update(opened_at="2026-07-20 10:00 JST", closed_at="2026-07-20 11:00 JST")
+        tr = [old, self.trade(100, 10, entry=151.5), self.trade(0, 50, entry=150.0)]
+        got = self._node(self._setup(), "entryLogAttach(); return coverageNote();", tr)
+        self.assertIn("記録簿を始める前（2026-09-01より前）の取引1件", got)
+        self.assertIn("アプリに登録していない取引が1件", got)
+        self.assertIn("9月 1件", got)
+        # 始めた後が全部わかっていれば、赤は出さない
+        got = self._node(self._setup(), "entryLogAttach(); return coverageNote();", [old, self.trade(0, 50, entry=150.0)])
+        self.assertNotIn("class=\"warn\"", got)
+
+
 class ToolsBacktestParamsTest(ToolsHarness, unittest.TestCase):
     """ツールの簡易バックテストは、サーバーと同じ足・係数で回すこと。
     以前はデイを5分足・SL=ATR×1.0・TP=SL×1.5で回していた（実際は15分足・1.3・1.6）。"""

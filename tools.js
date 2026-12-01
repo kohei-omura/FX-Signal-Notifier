@@ -692,12 +692,35 @@ function entryLogAttach(){
     });
     return best;
   };
-  var t=loadTrades(), filled=0, fixed=0;
+  /* 建値が完全一致しない時の予備。アプリに登録した建値と、GMOで実際に約定した建単価が
+     数銭ずれることがある（成行のすべり等）。同じ通貨・同じ売買で、建値の差が2銭以内、
+     しかも GMO の建てた時刻と記録した時刻が15分以内のものだけを同じ取引とみなす。
+     時刻が分からない取引（建単価・建日時の無いCSV）には使わない（取り違えるより不明の方がよい）。 */
+  var EL_NEAR_PRICE=0.02, EL_NEAR_MIN=15;
+  var byPair={};
+  log.forEach(function(e){
+    if(!e||e.symbol==null||e.entry==null) return;
+    var k=String(e.symbol).replace('_','/'); (byPair[k]=byPair[k]||[]).push(e);
+  });
+  var near=function(x){
+    if(x.openSrc!=='gmo') return null;
+    var od=_tOpen(x); if(!od) return null;
+    var side=String(x.side||'').charAt(0), best=null, bd=Infinity;
+    (byPair[String(x.pair||'')]||[]).forEach(function(e){
+      if(side&&e.side&&String(e.side).charAt(0)!==side) return;
+      if(Math.abs((+e.entry)-(+x.entry))>EL_NEAR_PRICE+1e-9) return;
+      var t=_tJst(String(e.logged_at||'').slice(0,16)); if(!t) return;
+      var d=Math.abs(t.getTime()-od.getTime());
+      if(d<=EL_NEAR_MIN*60000&&d<bd){ bd=d; best=e; }
+    });
+    return best;
+  };
+  var t=loadTrades(), filled=0, fixed=0, fuzzy=0;
   t.forEach(function(x){
     if(x.entry==null||x.entry==='') return;
     var arr=idx[String(x.pair||'')+'@'+(+x.entry).toFixed(3)];
-    if(!arr) return;
-    var e=pick(arr,x);
+    var e=arr?pick(arr,x):null;
+    if(!e){ e=near(x); if(e&&!x.elSrc) fuzzy++; }
     if(!e) return;
     /* 既に紐付け済みでも、判定マークがスナップショット由来なら付け直す。
        スナップショットは5分ごとのサンプルなので、エントリーした瞬間の値とは
@@ -746,7 +769,9 @@ function entryLogAttach(){
     x.elSrc='entrylog'; filled++;
   });
   if(filled) saveTrades(t);
-  return {filled:filled,total:t.length,fixed:fixed};
+  var linked=t.filter(function(x){return x.elSrc==='entrylog';}).length;
+  var first=log.map(function(e){return String(e&&e.logged_at||'');}).filter(Boolean).sort()[0]||'';
+  return {filled:filled,total:t.length,fixed:fixed,linked:linked,fuzzy:fuzzy,firstLog:first.slice(0,10)};
 }
 
 /* CSV取込だけで集計が成立しているかの自己診断。
@@ -759,13 +784,25 @@ function coverageNote(){
   var mode=t.filter(function(x){return !!x.mode;}).length;
   var mark=t.filter(function(x){return x.score!=null&&x.score!=='';}).length;
   var open=t.filter(function(x){return x.openSrc==='gmo'||x.elSrc==='entrylog';}).length;
-  var bad=(mode<n);
-  return '<b>集計に使える状態</b>：決済 '+n+'件 ／ モード判明 <b class="'+(mode===n?'good':'warn')+'">'
+  /* モード不明を「記録簿を始める前」と「始めた後」に分ける。
+     始める前（記録簿は 2026-08-10 から）の取引は、後から直す手段が無い。毎回赤で出しても
+     やれることが無いので、灰色で件数だけ出す。始めた後の未登録だけを、月ごとの件数つきで警告する。 */
+  var first=(_elLoad().map(function(e){return String(e&&e.logged_at||'');}).filter(Boolean).sort()[0]||'').slice(0,10);
+  var day=function(x){ var s=String(x.opened_at||x.closed_at||''); return s.slice(0,10); };
+  var unk=t.filter(function(x){return !x.mode;});
+  var old=first?unk.filter(function(x){var d=day(x); return d&&d<first;}):[];
+  var recent=unk.filter(function(x){return old.indexOf(x)<0;});
+  var byM={}; recent.forEach(function(x){ var m=day(x).slice(0,7)||'不明'; byM[m]=(byM[m]||0)+1; });
+  var months=Object.keys(byM).sort().reverse().map(function(m){
+    return (m==='不明'?'日付不明':(+m.slice(5,7))+'月')+' '+byM[m]+'件'; }).join('・');
+  var ok=(recent.length===0);
+  return '<b>集計に使える状態</b>：決済 '+n+'件 ／ モード判明 <b class="'+(ok?'good':'warn')+'">'
     +mode+'件</b> ／ 判定あり '+mark+'件 ／ エントリー時刻あり '+open+'件'
-    +(bad?'<br><span class="warn">モード不明の取引が'+(n-mode)+'件あります。'
-      +'アプリに登録していない建玉は記録簿に残らないため、デイとmtfを分けて集計できません。'
-      +'エントリー時にアプリの「＋追加」で登録しておいてください。</span>'
-      :'<br><span class="good">モードがすべて判明しています。デイとmtfを分けて集計できます。</span>');
+    +(old.length?'<br><span style="color:var(--mut)">記録簿を始める前（'+first+'より前）の取引'+old.length
+      +'件はモードが分からないため、モード別の集計から外しています（後からは直せません。問題ありません）。</span>':'')
+    +(recent.length?'<br><span class="warn">記録簿を始めた後で、アプリに登録していない取引が'+recent.length+'件あります（'+months+'）。'
+      +'これらはデイとmtfを分けて集計できません。エントリー時にアプリの「＋追加」で登録してください。</span>'
+      :'<br><span class="good">記録簿を始めた後の取引は、すべてモードが判明しています。</span>');
 }
 
 async function entryLogSync(){
@@ -791,10 +828,13 @@ async function entryLogSync(){
     }
   }catch(e){ console.warn('検証データの取得に失敗', e); }
   var el=document.getElementById('impmsg');
+  /* 「今回新しく紐付いた数」が0でも、前回までに紐付いていれば正常。
+     以前は新しく紐付いた数だけを見て、毎回「建値が一致する取引がありません」と赤で出していた。 */
   if(el) el.innerHTML='<span class="good">記録簿を'+_elLoad().length+'件保持（新規'+added+'件）／ '
-    +r.filled+'件の取引に判断材料を紐付けました</span>'
+    +'紐付け済み '+(r.linked||0)+'件（今回 新たに'+r.filled+'件）</span>'
+    +(r.fuzzy?('<br><span class="good">うち'+r.fuzzy+'件は、建値が数銭ずれていたが、建てた時刻が一致したので紐付けました</span>'):'')
     +(r.fixed?('<br><span class="good">うち'+r.fixed+'件は判定マークを記録簿の値（エントリー時点）に直しました</span>'):'')
-    +(r.filled?'':'<br><span class="warn">建値が一致する取引がありませんでした。CSVを「建単価つき」で取り込んでいるかご確認ください。</span>')
+    +((r.linked||r.noLog)?'':'<br><span class="warn">記録簿と一致する取引が1件もありませんでした。CSVを「建単価つき」で取り込んでいるかご確認ください。</span>')
     +'<br>'+coverageNote();
   try{ renderJournal(); }catch(e){}
 }
