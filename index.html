@@ -594,6 +594,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <div class="dcnt-c"><i>最高連チャン</i><b id="dc-run">0</b></div>
     </div>
   </div>
+  <div id="intvblock"></div>
   <div id="sessblock"></div>
   <div id="markevid"></div>
   <div id="subsig"></div>
@@ -1855,6 +1856,21 @@ function inBadHour(){return HOUR_FILTER_ON&&BAD_HOURS.includes(new Date(Date.now
    サーバーだけ止めて画面の⚡ライブが送ると、止めた意味が無くなるので同じ判定を持つ。 */
 const SESSION_BLOCK_JS={day:{'NY(21-6)':'NY時間(21〜6時)のデイは1年検証で前半・後半とも負け（約-0.2R/回）のため見送り'}};
 function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)return '東京(9-15)'; if(h>=15&&h<21)return '欧州(15-21)'; return 'NY(21-6)'; }
+/* 介入警戒（サーバーが status.json に載せた時だけ）。ドル円が半年の高値圏にある間は、
+   円が全通貨に対して一斉に買われると円クロスの買いが損切りまで一気に届く（2026-12-02 22:10 の実例）。 */
+function renderIntervention(){
+  const el=document.getElementById('intvblock'); if(!el) return;
+  const z=S&&S.intervention;
+  if(!z||!z.on){ el.innerHTML=''; return; }
+  const ev=z.evidence||{};
+  el.innerHTML='<div class="card" style="margin-bottom:10px;border-color:var(--down);background:linear-gradient(180deg,rgba(255,123,140,.08),rgba(255,123,140,.02))">'
+    +'<div class="ev" style="font-weight:700">⚠️ 介入警戒中（円の一斉高に注意）</div>'
+    +'<div class="er" style="font-size:12.5px;line-height:1.8">ドル円 <b>'+z.usd+'</b> は半年の高値 '+z.high
+    +'（あと'+(z.gap_pct!=null?z.gap_pct:'—')+'%）の圏内です。この間は、円が全通貨に対して一斉に買われると、'
+    +'<b>円クロスの買い</b>が損切りまで一気に届きやすくなります'
+    +(ev.ratio?'（5年検証: このゾーンでは円の一斉高が約'+ev.ratio+'倍起きやすい・ゾーン内'+ev['in']+'回／外'+ev.out+'回）':'')
+    +'。<br>買いは合計リスクの上限内でロット控えめに。売りの合図には影響しません。</div></div>';
+}
 function renderSessionBlock(){
   const el=document.getElementById('sessblock'); if(!el) return;
   const why=sessionBlockReason((S&&S.mode)||'');
@@ -2657,6 +2673,7 @@ function render(){
   renderModeSw();
   try{renderMarkEvidence();}catch(e){}
   try{renderSessionBlock();}catch(e){}
+  try{renderIntervention();}catch(e){}
   try{renderSubSignals();}catch(e){}
   renderModeWarn();
   renderStale();

@@ -7668,5 +7668,19 @@ class InterventionZoneTest(unittest.TestCase):
         self.assertTrue(z2["2024-01-26"][0], "その日の急落を先に見ている（前日終値で判定すること）")
         self.assertFalse(z2["2024-01-27"][0], "高値から7%下なのにゾーン内")
 
+    def test_caution_line_only_for_yen_short_in_zone(self):
+        self.addCleanup(setattr, F, "_INTV", F._INTV)
+        self.addCleanup(setattr, F, "INTV_SHOW", F.INTV_SHOW)
+        F.INTV_SHOW = True
+        F._INTV = {"on": True, "usd": 161.45, "high": 161.48, "gap_pct": 0.02}
+        self.assertIn("⚠️介入警戒", F.intervention_line("買い"))
+        self.assertIn("161.45", F.intervention_line("買い"))
+        self.assertEqual(F.intervention_line("売り"), "", "円買い（売り）の合図にまで付けている")
+        F._INTV = {"on": False, "usd": 155.0, "high": 161.48, "gap_pct": 4.0}
+        self.assertEqual(F.intervention_line("買い"), "")
+        F._INTV = {"on": True, "usd": 161.45, "high": 161.48, "gap_pct": 0.02}
+        F.INTV_SHOW = False
+        self.assertEqual(F.intervention_line("買い"), "", "検証で出さないと決めたのに出している")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

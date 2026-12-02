@@ -2111,7 +2111,7 @@ def sub_mode_signals(data, subs=None):
                     f"  📍{sc['price']:.3f}で建てた場合のOCO → TP {tp:.3f} / SL {sl:.3f}\n"
                     f"  ▶登録するときは必ずモードを「{MODE_LABEL.get(m, m)}」にしてください"
                     f"（別モードの物差しで監視すると利確/損切りの判断がずれます）"
-                    + hist5_line(m, sym) + hist5_session_line(m))
+                    + hist5_line(m, sym) + hist5_session_line(m) + intervention_line(sig))
                 events.append((sig, sym))
     # 合図が消えた組み合わせも「消えた」と記録する（次に出た時は新規扱いになる）
     try:
@@ -3608,6 +3608,34 @@ def intervention_zone_by_day(daily):
     return out
 
 
+INTV_SHOW = False         # 5年検証の結果で決める（backtest.json の intervention.jpy.show_caution）
+_INTV = None              # この回の判定（build_status で1回だけ取る）
+
+
+def intervention_evidence():
+    """5年検証の要約（通知と画面の一言に使う）。無ければ None。"""
+    try:
+        with open(BT_FILE, encoding="utf-8") as f:
+            r = ((json.load(f).get("intervention") or {}).get("jpy")) or {}
+        if not r.get("events"):
+            return None
+        return {"ratio": r.get("ratio"), "in": r["events"].get("in"), "out": r["events"].get("out"),
+                "show": r.get("show_caution")}
+    except Exception:
+        return None
+
+
+def intervention_line(sig):
+    """円売り（円クロスの買い）の合図に添える注意。ゾーン外・売りの合図には付けない。"""
+    z = _INTV
+    if not (INTV_SHOW and z and z.get("on") and sig == "買い"):
+        return ""
+    ev = intervention_evidence()
+    tail = (f"5年では、この状態の時に円の一斉高が約{ev['ratio']:g}倍起きやすかった。" if ev and ev.get("ratio") else "")
+    return (f"\n  ⚠️介入警戒: ドル円が半年の高値圏（{z['usd']}／高値{z['high']}）。{tail}"
+            f"円が一斉に買われると、この買いは損切りまで一気に届きやすい。ロットは上限内で控えめに")
+
+
 def intervention_status():
     """今が介入警戒ゾーンか（画面と通知に出す）。ドル円の日足から判定。取れなければ None。"""
     try:
@@ -3701,6 +3729,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     """status.json を書き出し、(通知本文リスト, 通知したシグナルの一覧) を返す。"""
     pairs, notify, sig_events = [], [], []
     gaps, fired_today = {}, set()
+    global _INTV
+    _INTV = intervention_status() if market_open else None
     held = held_directions(data) if BLOCK_DUPLICATE else set()
     risk_now = open_risk_yen(data)
     _eq = account_jpy()
@@ -3866,7 +3896,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                           f"   ・{valid_min}分以内（{entry['valid_until']}まで）\n"
                           f"   ・現在値が {entry['entry_limit']} {arrow}なら可"
                           f"（+{entry['maxchase_pips']}pipsまで追い、超過は見送り）"
-                          + mtf_txt + stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE))
+                          + mtf_txt + stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE)
+                          + intervention_line(sig))
             sig_events.append((sig, sym))
 
     open_pos, closed_pos = [], []
@@ -3915,6 +3946,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         "weights": {"tech": TECH_W, "fund": FUND_W},
         **({"hist5": hist5_table()} if hist5_table() else {}),
         **({"hist5_sess": {m: hist5_sessions(m) for m in load_hist5()}} if load_hist5() else {}),
+        **({"intervention": dict(_INTV, evidence=intervention_evidence())}
+           if (INTV_SHOW and _INTV and _INTV.get("on")) else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
                      "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
