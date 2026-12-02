@@ -662,7 +662,8 @@ def run_tp_extend(mode, source=None):
     lock = res.get("x_lock")
     ext_over_lock = [n for n in ("x_ext1", "x_ext2", "x_run") if lock and res.get(n) and sl_sweep_better(res[n], lock)]
     rule = res.get("c_rule")
-    combined = [n for n in ("c_ext1", "c_ext2", "c_run") if rule and res.get(n) and sl_sweep_better(res[n], rule)]
+    combined = [n for n in ("c_ext1", "c_ext2", "c_run", "c_ext2_t80", "c_ext2_t70")
+                if rule and res.get(n) and sl_sweep_better(res[n], rule)]
     for n in names:
         a = res.get(n) or {}
         print(f"[TP延長] {mode} {n:7s} n={a.get('n')} 平均{(a.get('avg_r') or 0):+.3f}R "

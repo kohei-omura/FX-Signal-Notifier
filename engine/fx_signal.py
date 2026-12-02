@@ -1636,7 +1636,10 @@ def _simulate_tp_extend(oh, i, side, entry, sl_pips):
 #   c_ext1 / c_ext2 … 今の降り方 ＋ TPの手前で +1R / +2R 伸ばす
 #   c_run  … 今の降り方 ＋ 指値なしで最高値−0.5Rを追う
 TP_EXT_COMBINED = (("c_rule", {}), ("c_ext1", {"new_tp": 1.0}), ("c_ext2", {"new_tp": 2.0}),
-                   ("c_run", {"trail": 0.5}))
+                   ("c_run", {"trail": 0.5}),
+                   # 合図を早める案（2026-12-02）。5分ごとの確認ではTPの手前90%からTPまでの間に
+                   # 間に合わないことがある。早めても成績が保てるか
+                   ("c_ext2_t80", {"new_tp": 2.0, "trig": 0.8}), ("c_ext2_t70", {"new_tp": 2.0, "trig": 0.7}))
 
 
 def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s, md_s, bb_s,
@@ -1667,7 +1670,8 @@ def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s
             return profit / risk
         return None
 
-    def run(new_tp=None, trail=None, ext=True):
+    def run(new_tp=None, trail=None, ext=True, trig=None):
+        trig = TP_EXT_TRIGGER if trig is None else trig
         stop_r, tp_r, best, armed = -1.0, tsr, 0.0, False
         state["mfe"] = entry
         for j in range(i + 1, n):
@@ -1689,7 +1693,7 @@ def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s
                 if best >= 1.0:
                     stop_r = max(stop_r, best - 0.5)
             if ext and (new_tp is not None or trail is not None):
-                if not armed and best >= TP_EXT_TRIGGER * tsr:
+                if not armed and best >= trig * tsr:
                     armed = True
                     stop_r = max(stop_r, tsr * 0.5)
                     tp_r = (tsr + new_tp) if new_tp is not None else None
@@ -3031,8 +3035,10 @@ def position_advice(p, ticker, sc, prev_mfe=None):
     rec = (get_ohlc(sym) or [])[-nb:]
     # 建てる前の値動きで「接触」と判定しないよう、建玉より後の足だけを見る
     rec = bars_after_entry(rec, bm, pos_opened_ms(p))
+    bar_best = None
     if rec:
         hi = max(b[0] for b in rec); lo = min(b[1] for b in rec)
+        bar_best = hi if side == "long" else lo + spread     # 直近の足で一番有利だった値（売りは買値に直す）
         if side == "long":
             tp_touch = tp_pr is not None and hi >= tp_pr
             sl_touch = sl_pr is not None and lo <= sl_pr
@@ -3132,6 +3138,7 @@ def position_advice(p, ticker, sc, prev_mfe=None):
     else:
         level, label, reason = "watch", "🟡 様子見", "明確なサインなし"
     return {"level": level, "label": label, "reason": reason, "touched": touched,
+            "hit_tp": bool(hit_tp), "bar_best": round(bar_best, 3) if bar_best is not None else None,
             "score": round(score, 3), "rsi": rsi_v, "adx": adx_v,
             "profit_atr": round(profit_atr, 2), "retrace_atr": round(retrace_atr, 2), "mfe": round(mfe, 3)}
 
@@ -3498,8 +3505,18 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                 pos_events.append(("lock", info["symbol"]))
         if adv and market_open:
             try:
-                stage, emsg, ext = tp_ext_message(prev.get("ext"), p, info, side, adv.get("mode"),
-                                                  adv.get("mfe"), adv.get("lock_r", prev.get("lock_r")))
+                # 5分ごとの確認の合間に元のTPへ触れていたら、OCOは約定しているはず（2026-12-02 GBP/JPY:
+                # 15:20 は約8割、15:25 には高値がTPに触れて約定済みなのに「93%」で伸ばす合図を出した）。
+                # 伸び具合は現在値だけでなく、直近の足の高値（売りは安値）も含めて測る。
+                best_px = adv.get("mfe")
+                bb = adv.get("bar_best")
+                if bb is not None and best_px is not None:
+                    best_px = max(best_px, bb) if side == "long" else min(best_px, bb)
+                if adv.get("hit_tp") and not prev.get("ext"):
+                    stage, emsg, ext = 0, None, {}
+                else:
+                    stage, emsg, ext = tp_ext_message(prev.get("ext"), p, info, side, adv.get("mode"),
+                                                      best_px, adv.get("lock_r", prev.get("lock_r")))
             except Exception as e:
                 warn(f"TP延長の判定に失敗 {p.get('symbol')}: {e}", tag="tp-ext", surface=False)
                 stage, emsg, ext = prev.get("ext") or 0, None, {}

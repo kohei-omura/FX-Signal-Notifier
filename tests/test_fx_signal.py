@@ -7427,6 +7427,29 @@ class TpExtendLiveTest(RunTestCase):
         self.assertAlmostEqual(seen_tp[-1], a["ext_tp"], msg="伸ばした後も元のTPで判定している")
         self.assertIn("🚀TP延長", F.mail_subject([], [("ext", "USD_JPY")], 0))
 
+    def _cp(self, adv_extra):
+        for name in ("position_advice", "score_pair", "mtf_basis"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        def adv(p, t, sc, mfe=None):
+            cur = t[p["symbol"]]["bid"]
+            return dict({"level": "hold", "label": "🟢 ホールド", "reason": "x", "mfe": cur}, **adv_extra)
+        F.position_advice = adv
+        F.score_pair = lambda s: {}
+        F.mtf_basis = lambda s, side: None
+        cur = 100.0 + 0.93 * 1.8 * 0.2
+        return F.check_positions({"positions": [dict(self.P0)]}, {"USD_JPY": {"bid": cur, "ask": cur + 0.003}}, {},
+                                 market_open=True)
+
+    def test_no_extend_when_tp_was_touched_between_checks(self):
+        """2026-12-02 GBP/JPY: 現在値は93%だが、5分の間に高値がTPに触れてOCOが約定していた"""
+        mail, line, amap, ev = self._cp({"level": "take", "label": "🎯 TP接触（要確認）", "hit_tp": True,
+                                         "touched": True})
+        self.assertFalse(any("🚀" in m for m in mail), "約定済みのはずなのに伸ばす合図を出している")
+        mail, line, amap, ev = self._cp({"bar_best": 100.0 + 1.85 * 0.2})
+        self.assertFalse(any("🚀" in m for m in mail), "足の高値で元のTPを越えていたのに伸ばす合図を出している")
+        mail, line, amap, ev = self._cp({"bar_best": 100.0 + 0.95 * 1.8 * 0.2})
+        self.assertTrue(any("🚀" in m for m in mail))
+
 class LimitEntrySimTest(unittest.TestCase):
     """指値で有利な価格に入る検証。TP/SLの価格は成行と同じ。結果は成行の1R単位。"""
 
