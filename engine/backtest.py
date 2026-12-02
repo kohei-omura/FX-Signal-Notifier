@@ -810,6 +810,124 @@ def run_intervention(source, modes=("mtf", "swing", "day"), crash_pct=0.005):
             "event_list": events[-40:], "perf": perf, "show_caution": show}
 
 
+MONTH_PARTS = (("月初", 1, 5), ("月中", 6, 25), ("月末", 26, 31))
+
+
+def _month_part(day_of_month):
+    for name, a, b in MONTH_PARTS:
+        if a <= day_of_month <= b:
+            return name
+    return None
+
+
+def run_monthday(source, modes=("mtf", "swing", "day"), drop=0.005):
+    """急落が月初（JSTの1〜5日）に多いかを5年分で確かめる。
+       判定は先に固定: 月初の起きやすさが他の期間の1.5倍以上・前半/後半の両方で・10回以上なら「月初に多い」。"""
+    today = datetime.datetime.now(F.JST).date()
+    first = today - datetime.timedelta(days=HIST_DAYS + 10)
+    years = [str(y) for y in range(first.year, today.year + 1)]
+    jst = lambda ms: datetime.datetime.fromtimestamp(ms / 1000, F.JST)
+    rets = {}
+    for sym in F.SYMBOLS:
+        h = {}
+        for y in years:
+            h.update(source.klines(sym, y, "1hour"))
+        ts = sorted(h)
+        rets[sym] = {ts[k]: h[ts[k]][2] / h[ts[k - 1]][2] - 1 for k in range(1, len(ts))
+                     if ts[k] - ts[k - 1] <= 3 * 3600000}
+    common = sorted(set.intersection(*(set(v) for v in rets.values())))
+    if not common:
+        return None
+    mid = (common[0] + common[-1]) / 2
+
+    def tally(event_of):
+        """event_of(t) → 真なら急落。部分ごと・前半/後半ごとに [時間数, 回数]。"""
+        out = {}
+        for t in common:
+            part = _month_part(jst(t).day)
+            half = "h1" if t < mid else "h2"
+            for key in ("all", half):
+                c = out.setdefault(part, {}).setdefault(key, [0, 0])
+                c[0] += 1
+                if event_of(t):
+                    c[1] += 1
+        res = {}
+        for part, d in out.items():
+            res[part] = {k: {"hours": v[0], "events": v[1], "per_1000h": round(v[1] / v[0] * 1000, 2) if v[0] else None}
+                         for k, v in d.items()}
+        return res
+
+    def verdict(r):
+        def rate(parts, key):
+            h = sum(r[p][key]["hours"] for p in parts if key in r.get(p, {}))
+            e = sum(r[p][key]["events"] for p in parts if key in r.get(p, {}))
+            return (e / h * 1000 if h else None), e
+        out = {}
+        for key in ("all", "h1", "h2"):
+            a, ea = rate(["月初"], key)
+            b, eb = rate(["月中", "月末"], key)
+            out[key] = {"start": round(a, 2) if a is not None else None, "rest": round(b, 2) if b is not None else None,
+                        "ratio": round(a / b, 2) if (a is not None and b) else None, "events_start": ea, "events_rest": eb}
+        many = all((out[k]["ratio"] or 0) >= 1.5 for k in ("all", "h1", "h2")) and out["all"]["events_start"] >= 10
+        return out, many
+
+    res = {}
+    yen = tally(lambda t: all(rets[s][t] <= -drop for s in F.SYMBOLS))
+    v, many = verdict(yen)
+    res["yen_wide"] = {"by_part": yen, "compare": v, "more_at_start": many}
+    for sym in F.SYMBOLS:
+        r = tally(lambda t, s=sym: rets[s][t] <= -drop)
+        v, many = verdict(r)
+        res[sym] = {"by_part": r, "compare": v, "more_at_start": many}
+    for k, r in res.items():
+        c = r["compare"]["all"]
+        print(f"[月初] {k:8s} 月初 {c['start']}/千時間({c['events_start']}回) 他 {c['rest']}/千時間({c['events_rest']}回) "
+              f"比 {c['ratio']}  前半 {r['compare']['h1']['ratio']} 後半 {r['compare']['h2']['ratio']} → 月初に多い: {r['more_at_start']}",
+              flush=True)
+    # 取引の成績（月初に建てた取引と、それ以外）
+    perf = {}
+    for mode in modes:
+        F.MODE = mode
+        F.P = F.PARAMS[mode]
+        F.TECH_W, F.FUND_W = (0.45, 0.55) if mode == "swing" else (0.85, 0.15)
+        F.STATS_DAYS = {m: HIST_DAYS for m in F.PARAMS}
+        F.STATS_MAX_BARS = {m: HIST_CAP for m in F.PARAMS}
+        for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+            c.clear()
+        groups = {}
+        for sym in F.SYMBOLS:
+            F.TRADE_SINK = []
+            try:
+                F.compute_signal_stats(sym)
+                for tr in F.TRADE_SINK:
+                    groups.setdefault(_month_part(jst(tr[0]).day), []).append(tr)
+            except Exception as e:
+                print(f"[WARN] 月初検証 {mode}/{sym} 失敗: {e}", file=sys.stderr)
+            finally:
+                F.TRADE_SINK = None
+        perf[mode] = {g: {pol: _compact(summarize_trades(v, pol)) for pol in ("tp_sl", "advice")} for g, v in groups.items()}
+        for g in ("月初", "月中", "月末"):
+            a = ((perf[mode].get(g) or {}).get("tp_sl") or {})
+            print(f"[月初] {mode} {g} n={a.get('n')} 平均{(a.get('avg_r') or 0):+.3f}R "
+                  f"前半{(a.get('h1') or 0):+.3f} 後半{(a.get('h2') or 0):+.3f}", flush=True)
+    return {"generated_at": datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST"),
+            "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
+            "parts": {n: [a, b] for n, a, b in MONTH_PARTS}, "drop": f"1時間で{drop * 100:g}%以上下落",
+            "rule": "月初の起きやすさが他の期間の1.5倍以上・前半/後半の両方で・10回以上",
+            "events": res, "perf": perf}
+
+
+def main_monthday():
+    import dukascopy
+    src = dukascopy.install(F)
+    out = {"jpy": run_monthday(src)}
+    path = os.environ.get("SWEEP_OUT") or "monthday.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存")
+    return out
+
+
 def main_intervention():
     import dukascopy
     src = dukascopy.install(F)
@@ -900,7 +1018,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention"):   # 手動で回す5年検証
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
@@ -1222,6 +1340,8 @@ if __name__ == "__main__":
         main_limit_entry()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "intervention":
         main_intervention()
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "monthday":
+        main_monthday()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "hist5":
         main_hist()
     else:

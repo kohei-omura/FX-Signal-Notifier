@@ -7194,6 +7194,28 @@ class DukascopyTest(unittest.TestCase):
         self.assertIn(r["show_caution"], (True, False))
         self.assertIsNone(F.TRADE_SINK)
 
+    def test_monthday_runner_end_to_end(self):
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear()
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        self.B.HIST_DAYS = 50
+        src = self.D.install(F, self.D.Source(root))
+        r = self.B.run_monthday(src, modes=("mtf",))
+        self.assertIn("yen_wide", r["events"])
+        hrs = sum(v["all"]["hours"] for v in r["events"]["USD_JPY"]["by_part"].values())
+        self.assertGreater(hrs, 500)
+        self.assertEqual(self.B._month_part(1), "月初"); self.assertEqual(self.B._month_part(5), "月初")
+        self.assertEqual(self.B._month_part(6), "月中"); self.assertEqual(self.B._month_part(26), "月末")
+        self.assertIsNone(F.TRADE_SINK)
+
     def test_merge_keeps_other_modes_and_daily_run_keeps_hist5(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "p.json")

@@ -5,6 +5,7 @@ name: Backtest SL width (5 years)
 #   kind=tpext … TPの手前で伸ばす降り方 → backtest.json の tp_ext
 #   kind=limit … 指値で有利な価格に入る → backtest.json の limit_entry
 #   kind=intervention … 介入警戒ゾーンの中と外の比較 → backtest.json の intervention
+#   kind=monthday … 急落が月初に多いか → backtest.json の monthday
 # 足は「Backtest 5 years」が貯めたデューカスコピーのキャッシュをそのまま使う（取り直さない）。
 # 候補と採用の条件は engine/backtest.py の SL_SWEEP に先に決めてある。
 
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: '何を比べるか（sl / tpext / limit / intervention）'
+        description: '何を比べるか（sl / tpext / limit / intervention / monthday）'
         type: string
         default: 'sl'
       modes:
@@ -49,7 +50,7 @@ jobs:
           fail-on-cache-miss: true
       - name: Run sweep (${{ inputs.kind }})
         env:
-          BACKTEST_MODES: ${{ inputs.kind == 'tpext' && 'tpext' || inputs.kind == 'limit' && 'limit' || inputs.kind == 'intervention' && 'intervention' || 'slsweep' }}
+          BACKTEST_MODES: ${{ inputs.kind == 'tpext' && 'tpext' || inputs.kind == 'limit' && 'limit' || inputs.kind == 'intervention' && 'intervention' || inputs.kind == 'monthday' && 'monthday' || 'slsweep' }}
           SWEEP_MODES: ${{ inputs.modes || 'mtf' }}
           SWEEP_OUT: sl_sweep.json
         run: python engine/backtest.py
@@ -61,10 +62,10 @@ jobs:
           for i in 1 2 3; do
             git fetch origin "${GITHUB_REF_NAME}"
             git reset --hard "origin/${GITHUB_REF_NAME}"
-            python engine/backtest.py merge-sweep /tmp/sl_sweep.json "${{ inputs.kind == 'tpext' && 'tp_ext' || inputs.kind == 'limit' && 'limit_entry' || inputs.kind == 'intervention' && 'intervention' || 'sl_sweep' }}"
+            python engine/backtest.py merge-sweep /tmp/sl_sweep.json "${{ inputs.kind == 'tpext' && 'tp_ext' || inputs.kind == 'limit' && 'limit_entry' || inputs.kind == 'intervention' && 'intervention' || inputs.kind == 'monthday' && 'monthday' || 'sl_sweep' }}"
             git add data/backtest.json
             if git diff --staged --quiet; then echo "no changes"; exit 0; fi
-            git commit -m "auto: update ${{ inputs.kind == 'tpext' && 'TP extension' || inputs.kind == 'limit' && 'limit entry' || inputs.kind == 'intervention' && 'intervention' || 'SL' }} sweep [skip ci]"
+            git commit -m "auto: update ${{ inputs.kind == 'tpext' && 'TP extension' || inputs.kind == 'limit' && 'limit entry' || inputs.kind == 'intervention' && 'intervention' || inputs.kind == 'monthday' && 'month-day' || 'SL' }} sweep [skip ci]"
             if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
             echo "push retry $i"; sleep 5
           done
