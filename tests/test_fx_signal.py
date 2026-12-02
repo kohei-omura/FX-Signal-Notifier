@@ -3802,6 +3802,10 @@ class ModeSrcRelinkTest(unittest.TestCase):
                   + src[src.index("function loadTrades(){"):src.index("function saveTrades(t){")]
                   + "function saveTrades(t){localStorage.setItem('fxnavi_trades',JSON.stringify(t));}\n"
                   + "function _elLoad(){return JSON.parse(localStorage.getItem(ENTRYLOG_KEY)||'[]');}\n"
+                  # 時刻で照合するための関数と、外す処理（entryLogAttach の外にある）
+                  + src[src.index("function _tJst(str)"):src.index("function _tMs(x)")]
+                  + src[src.index("function _tOpen(x)"):src.index("\n", src.index("function _tOpen(x)"))] + "\n"
+                  + src[src.index("function _elUnlink(x,cands)"):src.index("\n/* ===== アプリに登録していない取引のモードを")]
                   + body
                   + "\nlocalStorage.setItem('fxnavi_trades'," + json.dumps(json.dumps(trades)) + ");\n"
                   + "localStorage.setItem(ENTRYLOG_KEY," + json.dumps(json.dumps(log)) + ");\n"
@@ -5735,6 +5739,61 @@ class ToolsTradeDetailTest(ToolsHarness, unittest.TestCase):
         got = self._node("", "var x=loadTrades()[0]; return tradeDetailHtml(x,null,null);", tr)
         self.assertIn("記録簿に無い取引のため", got)
         self.assertNotIn("値動きの再現", got)
+
+
+class ToolsWrongLinkTest(ToolsHarness, unittest.TestCase):
+    """記録簿の取り違え。2026-11-05 23:36 に建てた AUD/JPY 買い 110.796（アプリ未登録・mtfの合図）が、
+    3週間前 10/14 のスイングの記録（たまたま同じ建値）に結び付いていた。"""
+    LOG = [{"pos_id": "p1791957888151", "symbol": "AUD_JPY", "side": "買", "entry": 110.796,
+            "logged_at": "2026-10-14 15:05:00", "mode": "swing", "mode_src": "position",
+            "conf_mark": "🔴 見送り", "conf_pct": 33, "tp_pips": 34.4, "sl_pips": 19.1, "rsi": 66.1}]
+    FWD = [{"sym": "AUD_JPY", "mode": "mtf", "side": "long", "entry": 110.785,
+            "ts": int(datetime.datetime(2026, 11, 5, 14, 35, tzinfo=datetime.timezone.utc).timestamp() * 1000),
+            "src": "main"},
+           {"sym": "AUD_JPY", "mode": "swing", "side": "short", "entry": 109.759,
+            "ts": int(datetime.datetime(2026, 11, 5, 16, 9, tzinfo=datetime.timezone.utc).timestamp() * 1000),
+            "src": "sub"}]
+
+    def _trade(self, **kw):
+        d = {"pair": "AUD/JPY", "side": "買い", "yen": -20052, "entry": 110.796, "exit": 109.682, "pips": -111.4,
+             "opened_at": "2026-11-05 23:36 JST", "closed_at": "2026-11-06 01:07 JST", "openSrc": "gmo",
+             "ts": int(datetime.datetime(2026, 11, 5, 16, 7, tzinfo=datetime.timezone.utc).timestamp() * 1000)}
+        d.update(kw); return d
+
+    def _setup(self):
+        return "__store['fxnavi_entrylog']=" + json.dumps(json.dumps(self.LOG, ensure_ascii=False)) + ";"
+
+    def test_not_linked_to_a_record_from_weeks_before(self):
+        got = self._node(self._setup(), "entryLogAttach(); return loadTrades()[0];", [self._trade()])
+        self.assertIsNone(got.get("mode"), "3週間前の別の取引の記録に結び付けている")
+        self.assertIsNone(got.get("elSrc"))
+
+    def test_existing_wrong_link_is_removed(self):
+        bad = self._trade(mode="swing", modeSrc="position", elSrc="entrylog", elId="p1791957888151",
+                          smark="🔴 見送り", markSrc="entrylog", score=33, tp_pips=34.4, sl_pips=19.1, rsi=66.1)
+        got = self._node(self._setup(), "var r=entryLogAttach(); return {r:r, x:loadTrades()[0]};", [bad])
+        x = got["x"]
+        for k in ("mode", "modeSrc", "elSrc", "elId", "smark", "score", "tp_pips", "sl_pips", "rsi"):
+            self.assertNotIn(k, x, k + " が残っている")
+        self.assertEqual(x["opened_at"], "2026-11-05 23:36 JST", "GMOの建てた時刻まで消している")
+
+    def test_mode_is_inferred_from_the_signal_log(self):
+        body = ("entryLogAttach(); var r=signalInfer(" + json.dumps(self.FWD) + "); var x=loadTrades()[0];"
+                "return {r:r, x:x, b:_modeBadge(x), h:tradeDetailHtml(x,null,null)};")
+        got = self._node(self._setup(), body, [self._trade()])
+        self.assertEqual((got["x"]["mode"], got["x"]["modeSrc"]), ("mtf", "signal"))
+        self.assertIn("推定", got["b"])
+        self.assertIn("23:35 の買いの合図", got["h"])
+        # 合図が建てる前すぎる・向きが違う時は推定しない
+        far = self._trade(opened_at="2026-11-06 02:30 JST")
+        got = self._node(self._setup(), "entryLogAttach(); signalInfer(" + json.dumps(self.FWD) + "); return loadTrades()[0];",
+                         [far])
+        self.assertIsNone(got.get("mode"))
+
+    def test_registered_mode_is_never_overwritten_by_a_guess(self):
+        tr = [self._trade(mode="day", modeSrc="position", elSrc="entrylog")]
+        got = self._node("", "signalInfer(" + json.dumps(self.FWD) + "); return loadTrades()[0];", tr)
+        self.assertEqual(got["mode"], "day")
 
 
 class ToolsBacktestParamsTest(ToolsHarness, unittest.TestCase):

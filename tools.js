@@ -510,6 +510,7 @@ var MODE_BADGE={scalp:['スキャル','mb-scalp'],day:['デイ','mb-day'],swing:
 function _modeBadge(x){
   var m=x&&x.mode, b=MODE_BADGE[m];
   if(!b) return '<span class="mb mb-unk" title="アプリに登録していない取引はモードが分かりません">不明</span>';
+  if(x.modeSrc==='signal') return '<span class="mb '+b[1]+' mb-est" title="アプリ未登録。同じ時刻の合図の記録から推定">'+b[0]+'<small>推定</small></span>';
   var src=x.modeSrc==='position'?'建玉の記録':(x.modeSrc==='recovered'?'TP/SL幅から割り出し':'当時の運用モード');
   return '<span class="mb '+b[1]+'" title="モードの出所: '+src+'">'+b[0]+'</span>';
 }
@@ -555,7 +556,8 @@ function tradeDetailHtml(x,el,rv){
   h+='<div class="tdh">エントリー時の状況'+(el?'':'（記録簿に無い取引のため、分かることだけ）')+'</div>';
   h+=rows([
     ['日時',escHtml((el&&el.logged_at)?el.logged_at.slice(0,16)+' JST':(x.opened_at||''))+(el&&el.ctx_src==='logged'?' <span style="opacity:.6">（記録した時点の値）</span>':'')],
-    ['モード',mode?(ML[mode]||mode)+' '+_modeBadge(x):'不明'],
+    ['モード',mode?(ML[mode]||mode)+' '+_modeBadge(x)+(x.modeSrc==='signal'&&x.sigTs?'<br><span style="opacity:.7">アプリ未登録。'
+      +escHtml(_fmtJst(new Date(+x.sigTs)).slice(5,16))+' の'+escHtml(x.side||'')+'の合図（'+escHtml(String(x.sigEntry||''))+'）から推定</span>':''):'不明'],
     ['売買・建値',escHtml(side)+' '+(entry!=null?entry:'—')],
     ['発注レベル',(tpPx?('TP '+tpPx+'（+'+_fx(tpP)+'p）'):'')+(slPx?(' ／ SL '+slPx+'（-'+_fx(slP)+'p）'):'')||null],
     ['総合判定',el&&el.conf_mark?escHtml(el.conf_mark)+(el.conf_pct!=null?'（'+el.conf_pct+'%）':''):(x.smark?escHtml(x.smark):null)],
@@ -792,6 +794,60 @@ async function entryLogFetch(quiet){
   return Math.max(0, out.length-cur.length);
 }
 
+/* 別の取引の記録から付けてしまった判断材料を外す（モード・判定・指標）。
+   TP/SL幅は、外す記録と同じ値の時だけ外す（アプリで決済した取引などは自分の値を持っている）。 */
+function _elUnlink(x,cands){
+  var old=null;
+  if(x.elId){ old=_elLoad().filter(function(e){return e&&e.pos_id===x.elId;})[0]||null; }
+  if(!old&&cands&&cands.length===1) old=cands[0];
+  ['mode','modeSrc','rawScore','strength','mtf','adx','newsNear','rsi','tech','fund','ctxSrc','elSrc','elId'].forEach(function(k){ delete x[k]; });
+  if(x.markSrc==='entrylog'){ delete x.smark; delete x.markSrc; delete x.score; }
+  if(old){
+    if(old.tp_pips!=null&&x.tp_pips===old.tp_pips) delete x.tp_pips;
+    if(old.sl_pips!=null&&x.sl_pips===old.sl_pips) delete x.sl_pips;
+    if(x.openSrc!=='gmo'&&old.logged_at&&x.opened_at===String(old.logged_at).slice(0,16)+' JST') delete x.opened_at;
+  }
+}
+
+/* ===== アプリに登録していない取引のモードを、合図の記録から推定する =====
+   記録簿は「アプリに＋追加した建玉」しか残らない。登録せずに通知を見て建てた取引は
+   モード不明になり、デイとmtfを分けて集計できなかった。アプリが残している合図の記録
+   (data/forward_log.json) に、同じ通貨・同じ売買の合図が「建てた時刻の60分前〜5分後」に
+   あれば、そのモードの取引とみなす（推定）。建てた時刻がGMOのCSVで分かる取引だけ。 */
+var SIG_BEFORE_MIN=60, SIG_AFTER_MIN=5;
+async function loadFwdLog(){
+  var c=_ghCfg(), urls=[];
+  if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/forward_log.json');
+  urls.push('./data/forward_log.json');
+  for(var i=0;i<urls.length;i++){
+    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok){ var j=await r.json(); return (j&&j.entries)||[]; } }catch(e){}
+  }
+  return [];
+}
+function signalInfer(fwd){
+  if(!fwd||!fwd.length) return {inferred:0};
+  var t=loadTrades(), n=0;
+  t.forEach(function(x){
+    if(x.mode&&x.modeSrc!=='signal') return;          // 記録簿で分かっているものは触らない
+    if(x.openSrc!=='gmo') return;
+    var op=_tOpen(x); if(!op) return;
+    var sym=String(x.pair||'').replace('/','_'), sd=x.side==='買い'?'long':(x.side==='売り'?'short':'');
+    if(!sd) return;
+    var best=null, bd=Infinity;
+    fwd.forEach(function(g){
+      if(!g||g.sym!==sym||g.side!==sd||!g.ts) return;
+      var d=op.getTime()-(+g.ts);
+      if(d<-SIG_AFTER_MIN*60000||d>SIG_BEFORE_MIN*60000) return;
+      if(Math.abs(d)<bd){ bd=Math.abs(d); best=g; }
+    });
+    if(best&&(x.mode!==best.mode||x.sigTs!==best.ts)){
+      x.mode=best.mode; x.modeSrc='signal'; x.sigTs=best.ts; x.sigEntry=best.entry; x.sigSrc=best.src||''; n++;
+    }
+  });
+  if(n) saveTrades(t);
+  return {inferred:n, total:t.filter(function(x){return x.modeSrc==='signal';}).length};
+}
+
 /* 記録簿を既存トレードへ紐付ける。ペア＋建値が一致し、まだ判断材料が無いものだけ埋める。 */
 function entryLogAttach(){
   var log=_elLoad(); if(!log.length) return {filled:0,total:0,noLog:true};
@@ -804,18 +860,30 @@ function entryLogAttach(){
   /* 同じ建値の記録が複数ある時（同じ値で別の日に建てた等）は、以前は一律で
      新しい方を採っていた。古い取引に新しい記録のモード・判定が付いてしまう。
      建てた時刻が分かっていれば、それに一番近い記録を採る。 */
+  /* ★候補が1件でも、時刻が合わなければ採らない。
+     以前は「通貨＋建値」が一致する記録が1件だけなら日時を見ずに採っていた。
+     実例: 11/05 23:36 に建てて 11/06 01:07 に決済した AUD/JPY 買い 110.796（アプリ未登録・mtfの合図）が、
+     3週間前 10/14 15:05 のスイングの記録（たまたま同じ建値）に結び付き、モードも判定もすべて別の取引のものになった。
+     記録した時刻は「建てた時刻の30分前〜決済まで」に収まっていること。
+     建てた時刻が分からない取引は「決済の14日前〜決済まで」。どちらも分からない時だけ従来どおり。 */
+  var EL_BEFORE_MIN=30, EL_MAX_HOLD_D=14;
+  var timeOk=function(e,x){
+    var t=_tJst(String(e.logged_at||'').slice(0,16)); if(!t) return false;
+    var op=(x.openSrc==='gmo')?_tOpen(x):null, cl=_tJst(x.closed_at||'');
+    if(op&&t.getTime()<op.getTime()-EL_BEFORE_MIN*60000) return false;
+    if(cl&&t.getTime()>cl.getTime()+5*60000) return false;          // 決済より後に記録されたものはあり得ない
+    if(!op&&cl&&t.getTime()<cl.getTime()-EL_MAX_HOLD_D*86400000) return false;
+    return true;
+  };
   var pick=function(arr,x){
-    if(arr.length===1) return arr[0];
-    var od=(x.openSrc==='gmo'||x.elSrc==='entrylog')?_tOpen(x):null;
-    if(!od){ var cd=_tJst(x.closed_at||''); od=cd; }
-    if(!od) return arr.slice().sort(function(a,b){return String(b.logged_at||'').localeCompare(String(a.logged_at||''));})[0];
-    var best=null, bd=Infinity;
-    arr.forEach(function(e){
-      var t=_tJst(String(e.logged_at||'').slice(0,16)); if(!t) return;
-      var d=t.getTime()-od.getTime();
-      // 決済より後に記録されたものは、この取引の記録ではあり得ない
-      if(x.openSrc!=='gmo'&&x.elSrc!=='entrylog'&&d>0) return;
-      if(Math.abs(d)<bd){ bd=Math.abs(d); best=e; }
+    var op=(x.openSrc==='gmo')?_tOpen(x):null, cl=_tJst(x.closed_at||'');
+    if(!op&&!cl) return arr.slice().sort(function(a,b){return String(b.logged_at||'').localeCompare(String(a.logged_at||''));})[0];
+    var ok=arr.filter(function(e){ return timeOk(e,x); });
+    if(ok.length<=1) return ok[0]||null;
+    var ref=op||cl, best=null, bd=Infinity;
+    ok.forEach(function(e){
+      var t=_tJst(String(e.logged_at||'').slice(0,16)); var d=Math.abs(t.getTime()-ref.getTime());
+      if(d<bd){ bd=d; best=e; }
     });
     return best;
   };
@@ -842,13 +910,17 @@ function entryLogAttach(){
     });
     return best;
   };
-  var t=loadTrades(), filled=0, fixed=0, fuzzy=0, linkedIds=0;
+  var t=loadTrades(), filled=0, fixed=0, fuzzy=0, linkedIds=0, unlinked=0;
   t.forEach(function(x){
     if(x.entry==null||x.entry==='') return;
     var arr=idx[String(x.pair||'')+'@'+(+x.entry).toFixed(3)];
     var e=arr?pick(arr,x):null;
     if(!e){ e=near(x); if(e&&!x.elSrc) fuzzy++; }
-    if(!e) return;
+    if(!e){
+      // 以前の決め方で結び付いていたが、時刻が合わない＝別の取引の記録。付けた判断材料を外す
+      if(x.elSrc==='entrylog'){ _elUnlink(x,arr||[]); unlinked++; }
+      return;
+    }
     // 振り返り用に、どの記録簿の行と結び付いたかを残す（取引をタップした時の詳細に使う）
     if(e.pos_id&&x.elId!==e.pos_id){ x.elId=e.pos_id; linkedIds++; }
     /* 既に紐付け済みでも、判定マークがスナップショット由来なら付け直す。
@@ -897,10 +969,10 @@ function entryLogAttach(){
     if(!x.ctxSrc&&e.ctx_src) x.ctxSrc=e.ctx_src;
     x.elSrc='entrylog'; filled++;
   });
-  if(filled||linkedIds) saveTrades(t);
+  if(filled||linkedIds||unlinked) saveTrades(t);
   var linked=t.filter(function(x){return x.elSrc==='entrylog';}).length;
   var first=log.map(function(e){return String(e&&e.logged_at||'');}).filter(Boolean).sort()[0]||'';
-  return {filled:filled,total:t.length,fixed:fixed,linked:linked,fuzzy:fuzzy,firstLog:first.slice(0,10)};
+  return {filled:filled,total:t.length,fixed:fixed,linked:linked,fuzzy:fuzzy,unlinked:unlinked,firstLog:first.slice(0,10)};
 }
 
 /* CSV取込だけで集計が成立しているかの自己診断。
@@ -925,8 +997,9 @@ function coverageNote(){
   var months=Object.keys(byM).sort().reverse().map(function(m){
     return (m==='不明'?'日付不明':(+m.slice(5,7))+'月')+' '+byM[m]+'件'; }).join('・');
   var ok=(recent.length===0);
+  var est=t.filter(function(x){return x.modeSrc==='signal';}).length;
   return '<b>集計に使える状態</b>：決済 '+n+'件 ／ モード判明 <b class="'+(ok?'good':'warn')+'">'
-    +mode+'件</b> ／ 判定あり '+mark+'件 ／ エントリー時刻あり '+open+'件'
+    +mode+'件</b>'+(est?'（うち合図から推定 '+est+'件）':'')+' ／ 判定あり '+mark+'件 ／ エントリー時刻あり '+open+'件'
     +(old.length?'<br><span style="color:var(--mut)">記録簿を始める前（'+first+'より前）の取引'+old.length
       +'件はモードが分からないため、モード別の集計から外しています（後からは直せません。問題ありません）。</span>':'')
     +(recent.length?'<br><span class="warn">記録簿を始めた後で、アプリに登録していない取引が'+recent.length+'件あります（'+months+'）。'
@@ -937,6 +1010,7 @@ function coverageNote(){
 async function entryLogSync(){
   var added=await entryLogFetch(false);
   var r=entryLogAttach();
+  var si={inferred:0,total:0}; try{ si=signalInfer(await loadFwdLog()); }catch(e){}
   try{
     var c=_ghCfg();
     if(c.owner&&c.repo){
@@ -962,6 +1036,8 @@ async function entryLogSync(){
   if(el) el.innerHTML='<span class="good">記録簿を'+_elLoad().length+'件保持（新規'+added+'件）／ '
     +'紐付け済み '+(r.linked||0)+'件（今回 新たに'+r.filled+'件）</span>'
     +(r.fuzzy?('<br><span class="good">うち'+r.fuzzy+'件は、建値が数銭ずれていたが、建てた時刻が一致したので紐付けました</span>'):'')
+    +(r.unlinked?('<br><span class="warn">時刻が合わない記録に結び付いていた'+r.unlinked+'件を外しました（建値がたまたま同じだった別の取引の記録でした）</span>'):'')
+    +(si.total?('<br><span class="good">アプリに登録していない取引のうち'+si.total+'件は、合図の記録からモードを推定しました（目印に「推定」）</span>'):'')
     +(r.fixed?('<br><span class="good">うち'+r.fixed+'件は判定マークを記録簿の値（エントリー時点）に直しました</span>'):'')
     +((r.linked||r.noLog)?'':'<br><span class="warn">記録簿と一致する取引が1件もありませんでした。CSVを「建単価つき」で取り込んでいるかご確認ください。</span>')
     +'<br>'+coverageNote();
@@ -2435,6 +2511,7 @@ async function bootRefresh(){
     try{ await entryLogFetch(true); }catch(e){}
     try{ entryLogAttach(); }catch(e){}
   }
+  try{ signalInfer(await loadFwdLog()); }catch(e){}
   try{ await loadBacktest(); }catch(e){}
   try{ renderJournal(); }catch(e){}
   try{ riskSlHint(); }catch(e){}
