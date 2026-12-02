@@ -871,6 +871,34 @@ def run_monthday(source, modes=("mtf", "swing", "day"), drop=0.005):
         many = all((out[k]["ratio"] or 0) >= 1.5 for k in ("all", "h1", "h2")) and out["all"]["events_start"] >= 10
         return out, many
 
+    NIGHT = (21, 22, 23, 0, 1)          # 21時〜翌2時（米国の指標発表が入る時間）
+
+    def night_tally(event_of):
+        """時刻ごと（0〜23時）と、月初/他 × 夜/昼 の [時間数, 回数]（全体・前半・後半）。"""
+        by_hour, cell = {}, {}
+        for t in common:
+            d = jst(t)
+            half = "h1" if t < mid else "h2"
+            ev = event_of(t)
+            hb = by_hour.setdefault(d.hour, [0, 0]); hb[0] += 1; hb[1] += int(ev)
+            key = ("月初" if _month_part(d.day) == "月初" else "他") + ("・夜" if d.hour in NIGHT else "・昼")
+            for k in ("all", half):
+                c = cell.setdefault(key, {}).setdefault(k, [0, 0]); c[0] += 1; c[1] += int(ev)
+        per = lambda v: round(v[1] / v[0] * 1000, 2) if v[0] else None
+        out = {"by_hour": {h: {"hours": v[0], "events": v[1], "per_1000h": per(v)} for h, v in sorted(by_hour.items())},
+               "cells": {k: {kk: {"hours": vv[0], "events": vv[1], "per_1000h": per(vv)} for kk, vv in v.items()}
+                         for k, v in cell.items()}}
+        cmp_ = {}
+        for k in ("all", "h1", "h2"):
+            a = (cell.get("月初・夜") or {}).get(k, [0, 0]); b = (cell.get("他・夜") or {}).get(k, [0, 0])
+            ra, rb = per(a), per(b)
+            cmp_[k] = {"start_night": ra, "other_night": rb, "ratio": round(ra / rb, 2) if (ra is not None and rb) else None,
+                       "events_start_night": a[1]}
+        out["compare"] = cmp_
+        out["start_night_riskier"] = (all((cmp_[k]["ratio"] or 0) >= 1.5 for k in ("all", "h1", "h2"))
+                                      and cmp_["all"]["events_start_night"] >= 10)
+        return out
+
     res = {}
     yen = tally(lambda t: all(rets[s][t] <= -drop for s in F.SYMBOLS))
     v, many = verdict(yen)
@@ -879,6 +907,16 @@ def run_monthday(source, modes=("mtf", "swing", "day"), drop=0.005):
         r = tally(lambda t, s=sym: rets[s][t] <= -drop)
         v, many = verdict(r)
         res[sym] = {"by_part": r, "compare": v, "more_at_start": many}
+    nights = {"yen_wide": night_tally(lambda t: all(rets[s][t] <= -drop for s in F.SYMBOLS))}
+    for sym in F.SYMBOLS:
+        nights[sym] = night_tally(lambda t, s=sym: rets[s][t] <= -drop)
+    for k, r in nights.items():
+        c = r["compare"]
+        top = sorted(r["by_hour"].items(), key=lambda kv: -(kv[1]["per_1000h"] or 0))[:4]
+        print(f"[夜] {k:8s} 月初の夜 {c['all']['start_night']}/千時間({c['all']['events_start_night']}回) "
+              f"他の夜 {c['all']['other_night']}  比 {c['all']['ratio']} 前半 {c['h1']['ratio']} 後半 {c['h2']['ratio']} "
+              f"→ 月初の夜は特に危ない: {r['start_night_riskier']}  多い時刻: "
+              + " ".join(f"{h}時:{v['per_1000h']}" for h, v in top), flush=True)
     for k, r in res.items():
         c = r["compare"]["all"]
         print(f"[月初] {k:8s} 月初 {c['start']}/千時間({c['events_start']}回) 他 {c['rest']}/千時間({c['events_rest']}回) "
@@ -914,7 +952,7 @@ def run_monthday(source, modes=("mtf", "swing", "day"), drop=0.005):
             "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
             "parts": {n: [a, b] for n, a, b in MONTH_PARTS}, "drop": f"1時間で{drop * 100:g}%以上下落",
             "rule": "月初の起きやすさが他の期間の1.5倍以上・前半/後半の両方で・10回以上",
-            "events": res, "perf": perf}
+            "events": res, "nights": nights, "night_hours": list(NIGHT), "perf": perf}
 
 
 def main_monthday():

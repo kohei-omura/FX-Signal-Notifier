@@ -7210,6 +7210,10 @@ class DukascopyTest(unittest.TestCase):
         src = self.D.install(F, self.D.Source(root))
         r = self.B.run_monthday(src, modes=("mtf",))
         self.assertIn("yen_wide", r["events"])
+        n = r["nights"]["USD_JPY"]
+        self.assertEqual(len(n["by_hour"]), 24, "時刻ごとの集計が24時間そろっていない")
+        self.assertEqual(sum(v["hours"] for v in n["by_hour"].values()),
+                         sum(c["all"]["hours"] for c in n["cells"].values()), "時刻ごとと月初/夜の時間数が合わない")
         hrs = sum(v["all"]["hours"] for v in r["events"]["USD_JPY"]["by_part"].values())
         self.assertGreater(hrs, 500)
         self.assertEqual(self.B._month_part(1), "月初"); self.assertEqual(self.B._month_part(5), "月初")
