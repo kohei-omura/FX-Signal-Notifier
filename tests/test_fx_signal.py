@@ -7174,6 +7174,26 @@ class DukascopyTest(unittest.TestCase):
             self.assertLessEqual(v[k]["per_signal"]["n"], v["market"]["n"])
         self.assertGreaterEqual(v["lim10"]["fill_rate"], v["lim50"]["fill_rate"], "浅い指値ほど約定しやすいはず")
 
+    def test_intervention_runner_end_to_end(self):
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear()
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        self.B.HIST_DAYS = 50
+        src = self.D.install(F, self.D.Source(root))
+        r = self.B.run_intervention(src, modes=("mtf",))
+        self.assertGreater(r["hours"]["in"] + r["hours"]["out"], 500)
+        self.assertIn("mtf", r["perf"])
+        self.assertIn(r["show_caution"], (True, False))
+        self.assertIsNone(F.TRADE_SINK)
+
     def test_merge_keeps_other_modes_and_daily_run_keeps_hist5(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
         tgt = os.path.join(d, "backtest.json"); part = os.path.join(d, "p.json")
@@ -7637,6 +7657,16 @@ class RiskCapTest(RunTestCase):
         prev = {"a1": {"oversize": True, "mfe": 107.0}}
         mail, line, amap, ev = F.check_positions({"positions": [dict(self.P0)]}, tk, prev, market_open=True)
         self.assertFalse(any("ロットが大きすぎます" in m for m in mail), "同じ建玉に何度も送っている")
+
+class InterventionZoneTest(unittest.TestCase):
+    def test_zone_uses_only_previous_days(self):
+        d = [(f"2024-01-{k + 1:02d}", 150.0 + k * 0.1, 150.0 + k * 0.1) for k in range(25)]   # じり高＝高値更新中
+        z = F.intervention_zone_by_day(d)
+        self.assertTrue(z["2024-01-25"][0], "高値圏なのにゾーン外")
+        d2 = d + [("2024-01-26", 140.0, 140.0), ("2024-01-27", 140.0, 140.0)]
+        z2 = F.intervention_zone_by_day(d2)
+        self.assertTrue(z2["2024-01-26"][0], "その日の急落を先に見ている（前日終値で判定すること）")
+        self.assertFalse(z2["2024-01-27"][0], "高値から7%下なのにゾーン内")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

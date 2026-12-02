@@ -3583,6 +3583,57 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
     return mail_msgs, line_msgs, advice_map, pos_events
 
 
+# ===== 介入警戒（円の一斉高に注意） =====
+# 2026-12-02 22:10〜22:15、ドル円が4か月ぶりの161円台で介入が警戒される中、円が全通貨に対して一斉に
+# 買われ、AUD/JPY の買いが損切りまで一気に届いた。こうした場面を「介入警戒ゾーン」として知らせる。
+#   ゾーン: 前日のドル円終値が、その前120営業日（約半年）の最高値から1%以内
+#   （2022年9・10月、2024年4・5・7月の実際の介入は、どれもこの条件の中で起きている）
+# 注意の表示だけで、合図は止めない。5年検証の結果（介入警戒ゾーンの中と外の比較）は backtest.json の intervention。
+INTV_LOOKBACK_D = 120
+INTV_GAP = 0.01
+INTV_KNOWN = ("2022-09-22", "2022-10-21", "2022-10-24", "2024-04-29", "2024-05-01", "2024-07-11", "2024-07-12")
+
+
+def intervention_zone_by_day(daily):
+    """daily: 時刻順の [(日付文字列, 高値, 終値)]。戻り値: {日付: (ゾーンか, 前日終値, 半年高値)}。
+       その日の判定には前日までの足だけを使う（その日の値動きは見ない）。"""
+    out = {}
+    for i in range(1, len(daily)):
+        prev = daily[max(0, i - 1 - INTV_LOOKBACK_D):i - 1]
+        if len(prev) < 20:
+            continue
+        hi = max(h for _, h, _ in prev)
+        c = daily[i - 1][2]
+        out[daily[i][0]] = (c >= hi * (1 - INTV_GAP), c, hi)
+    return out
+
+
+def intervention_status():
+    """今が介入警戒ゾーンか（画面と通知に出す）。ドル円の日足から判定。取れなければ None。"""
+    try:
+        now = datetime.datetime.now(JST)
+        rows = {}
+        for y in (now.year - 1, now.year):
+            rows.update(klines_day("USD_JPY", str(y), "1day") or {})
+        ts = sorted(rows)
+        if len(ts) < 30:
+            return None
+        today = now.strftime("%Y-%m-%d")
+        daily = [(datetime.datetime.fromtimestamp(t / 1000, JST).strftime("%Y-%m-%d"), rows[t][0], rows[t][2]) for t in ts]
+        daily = [d for d in daily if d[0] < today]          # 確定した日だけ
+        prev = daily[-INTV_LOOKBACK_D:]
+        if len(prev) < 20:
+            return None
+        hi = max(h for _, h, _ in prev)
+        cur = (get_ohlc("USD_JPY") or [[None, None, daily[-1][2]]])[-1][2]
+        on = cur is not None and cur >= hi * (1 - INTV_GAP)
+        return {"on": bool(on), "usd": round(cur, 3) if cur else None, "high": round(hi, 3),
+                "gap_pct": round((hi - cur) / hi * 100, 2) if cur else None}
+    except Exception as e:
+        warn(f"介入警戒の判定に失敗: {e}", tag="intervention", surface=False)
+        return None
+
+
 def account_jpy():
     """資金（円）。環境変数 ACCOUNT_JPY が無ければ、アプリで入れた資金（data/account.json）を使う。
        以前は環境変数しか見ておらず未設定のため0＝合計リスクの上限が一度も働いていなかった

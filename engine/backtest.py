@@ -727,6 +727,100 @@ def run_limit_entry(mode, source=None):
             "variants": out, "better_than_market": better}
 
 
+def run_intervention(source, modes=("mtf", "swing", "day"), crash_pct=0.005):
+    """介入警戒ゾーン（ドル円が半年高値から1%以内）の中と外で、
+       ① 円の一斉高（4通貨すべてが1時間で crash_pct 以上下げる）の起きやすさ
+       ② 円売り（円クロスの買い）の成績
+       を比べる。判定は先に決めておく: ①がゾーン内で2倍以上・5回以上なら注意を出す。"""
+    today = datetime.datetime.now(F.JST).date()
+    first = today - datetime.timedelta(days=HIST_DAYS + 10)
+    years = [str(y) for y in range(first.year, today.year + 1)]
+    day = lambda ms: datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%d")
+    rows = {}
+    for y in years:
+        rows.update(source.klines("USD_JPY", y, "1day"))
+    daily = [(day(t), rows[t][0], rows[t][2]) for t in sorted(rows)]
+    zone = F.intervention_zone_by_day(daily)
+    zone_days = sum(1 for v in zone.values() if v[0])
+    # ① 円の一斉高
+    hours = {}
+    for sym in F.SYMBOLS:
+        h = {}
+        for y in years:
+            h.update(source.klines(sym, y, "1hour"))
+        ts = sorted(h)
+        hours[sym] = {ts[k]: h[ts[k]][2] / h[ts[k - 1]][2] - 1 for k in range(1, len(ts))
+                      if ts[k] - ts[k - 1] <= 3 * 3600000}
+    common = set.intersection(*(set(v) for v in hours.values()))
+    cnt = {True: [0, 0], False: [0, 0]}          # [時間数, 一斉高の回数]
+    events = []
+    for t in sorted(common):
+        z = zone.get(day(t))
+        if z is None:
+            continue
+        cnt[z[0]][0] += 1
+        if all(hours[s][t] <= -crash_pct for s in F.SYMBOLS):
+            cnt[z[0]][1] += 1
+            events.append({"at": datetime.datetime.fromtimestamp(t / 1000, F.JST).strftime("%Y-%m-%d %H:%M"),
+                           "zone": z[0], "usd": round(hours["USD_JPY"][t] * 100, 2),
+                           "worst": round(min(hours[s][t] for s in F.SYMBOLS) * 100, 2)})
+    rate = {k: (v[1] / v[0] * 1000 if v[0] else None) for k, v in cnt.items()}
+    ratio = (rate[True] / rate[False]) if (rate[True] is not None and rate[False]) else None
+    # ② 円売り（買い）・円買い（売り）の成績をゾーンの中と外で
+    perf = {}
+    for mode in modes:
+        F.MODE = mode
+        F.P = F.PARAMS[mode]
+        F.TECH_W, F.FUND_W = (0.45, 0.55) if mode == "swing" else (0.85, 0.15)
+        F.STATS_DAYS = {m: HIST_DAYS for m in F.PARAMS}
+        F.STATS_MAX_BARS = {m: HIST_CAP for m in F.PARAMS}
+        for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+            c.clear()
+        groups = {}
+        for sym in F.SYMBOLS:
+            F.TRADE_SINK = []
+            try:
+                F.compute_signal_stats(sym)
+                for tr in F.TRADE_SINK:
+                    z = zone.get(day(tr[0]))
+                    if z is None:
+                        continue
+                    groups.setdefault(("in" if z[0] else "out") + ("_buy" if tr[1] == "買い" else "_sell"), []).append(tr)
+            except Exception as e:
+                print(f"[WARN] 介入検証 {mode}/{sym} 失敗: {e}", file=sys.stderr)
+            finally:
+                F.TRADE_SINK = None
+        perf[mode] = {g: {pol: _compact(summarize_trades(v, pol)) for pol in ("tp_sl", "advice")}
+                      for g, v in groups.items()}
+        for g in ("in_buy", "out_buy", "in_sell", "out_sell"):
+            a = ((perf[mode].get(g) or {}).get("tp_sl") or {})
+            print(f"[介入] {mode} {g:8s} n={a.get('n')} 平均{(a.get('avg_r') or 0):+.3f}R "
+                  f"前半{(a.get('h1') or 0):+.3f} 後半{(a.get('h2') or 0):+.3f}", flush=True)
+    known = {d: (zone.get(d) or (None,))[0] for d in F.INTV_KNOWN}
+    show = bool(ratio is not None and ratio >= 2 and cnt[True][1] >= 5)
+    print(f"[介入] ゾーンの日 {zone_days}/{len(zone)}  一斉高 ゾーン内 {cnt[True][1]}回/{cnt[True][0]}時間 "
+          f"外 {cnt[False][1]}回/{cnt[False][0]}時間  比 {ratio}  実際の介入日がゾーン内: {known}  → 注意を出す: {show}",
+          flush=True)
+    return {"generated_at": datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST"),
+            "source": "Dukascopy 公開データ（BID 1分足を集約）", "days": HIST_DAYS,
+            "rule": f"前日のドル円終値が、その前{F.INTV_LOOKBACK_D}営業日の最高値から{F.INTV_GAP * 100:g}%以内",
+            "crash": f"4通貨すべてが1時間で{crash_pct * 100:g}%以上下落", "zone_days": zone_days, "days_total": len(zone),
+            "hours": {"in": cnt[True][0], "out": cnt[False][0]}, "events": {"in": cnt[True][1], "out": cnt[False][1]},
+            "rate_per_1000h": rate, "ratio": round(ratio, 2) if ratio else None, "known_in_zone": known,
+            "event_list": events[-40:], "perf": perf, "show_caution": show}
+
+
+def main_intervention():
+    import dukascopy
+    src = dukascopy.install(F)
+    out = {"jpy": run_intervention(src)}
+    path = os.environ.get("SWEEP_OUT") or "intervention.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存")
+    return out
+
+
 def main_limit_entry():
     import dukascopy
     src = dukascopy.install(F)
@@ -806,7 +900,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry"):        # 手動で回す5年検証（損切り幅・TP延長・指値）
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
@@ -1126,6 +1220,8 @@ if __name__ == "__main__":
         main_tp_extend()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "limit":
         main_limit_entry()
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "intervention":
+        main_intervention()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "hist5":
         main_hist()
     else:
