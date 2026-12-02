@@ -7592,5 +7592,51 @@ class LimitEntrySimTest(unittest.TestCase):
         r = self._run([(0, 0, 0), (0.25, -0.1, 0.2), (0.1, -1.7, -1.6)], side="売り")
         self.assertAlmostEqual(r["lim20"], 1.8)
 
+class RiskCapTest(RunTestCase):
+    """合計リスクの上限。2026-12-02 AUD/JPY 買い 23,000通貨・SL 31.8pips＝7,314円（資金91,462円の8%）が上限5%を素通りした。"""
+    P0 = {"id": "a1", "symbol": "AUD_JPY", "side": "long", "entry": 107.025, "lot": 23000,
+          "tp_pips": 57.2, "sl_pips": 31.8, "status": "open", "mode": "swing"}
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, F, "ACCOUNT_JPY", F.ACCOUNT_JPY)
+        F.ACCOUNT_JPY = 0
+        # 本物の data/account.json を書き換えないよう、置き場所ごと一時フォルダへ
+        self.addCleanup(setattr, F, "DATA_DIR", F.DATA_DIR)
+        F.DATA_DIR = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, F.DATA_DIR, True)
+        self.write(F.data_path("account.json"), {"equity": 91462})
+
+    def test_equity_comes_from_the_app_setting(self):
+        self.assertEqual(F.account_jpy(), 91462)
+        F.ACCOUNT_JPY = 50000
+        self.assertEqual(F.account_jpy(), 50000, "環境変数があればそちらを優先")
+
+    def test_oversize_message(self):
+        info = F.position_pl(self.P0, {"AUD_JPY": {"bid": 107.0, "ask": 107.005}})
+        m = F.oversize_message(self.P0, info, "long", "swing", 91462)
+        self.assertIn("⚠️ ロットが大きすぎます [swing] AUD_JPY (買い)", m)
+        self.assertIn("-7,314円", m); self.assertIn("8.0%", m); self.assertIn("4,573円", m)
+        self.assertIn("14,000通貨", m, "SL幅から逆算した目安のロットが違う")
+        small = dict(self.P0, lot=10000)
+        self.assertIsNone(F.oversize_message(small, info, "long", "swing", 91462))
+        self.assertIsNone(F.oversize_message(self.P0, info, "long", "swing", 0), "資金が分からない時は出さない")
+
+    def test_check_positions_warns_once_on_line_and_mail(self):
+        for name in ("position_advice", "score_pair", "mtf_basis"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        F.position_advice = lambda p, t, sc, mfe=None: {"level": "hold", "label": "🟢 ホールド", "reason": "x",
+                                                        "mfe": t[p["symbol"]]["bid"]}
+        F.score_pair = lambda s: {}
+        F.mtf_basis = lambda s, side: None
+        tk = {"AUD_JPY": {"bid": 107.0, "ask": 107.005}}
+        mail, line, amap, ev = F.check_positions({"positions": [dict(self.P0)]}, tk, {}, market_open=True)
+        self.assertTrue(any("ロットが大きすぎます" in m for m in mail))
+        self.assertTrue(any(k == "exit" and "ロットが大きすぎます" in m for k, m in line))
+        self.assertIn(("oversize", "AUD_JPY"), ev)
+        prev = {"a1": {"oversize": True, "mfe": 107.0}}
+        mail, line, amap, ev = F.check_positions({"positions": [dict(self.P0)]}, tk, prev, market_open=True)
+        self.assertFalse(any("ロットが大きすぎます" in m for m in mail), "同じ建玉に何度も送っている")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

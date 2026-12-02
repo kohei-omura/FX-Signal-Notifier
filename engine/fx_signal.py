@@ -3174,7 +3174,7 @@ def load_prev_state():
             if op.get("id"):
                 out[op["id"]] = {"adv_level": op.get("adv_level"), "mfe": op.get("mfe"),
                                  "basis": op.get("basis"), "lock_r": op.get("lock_r"),
-                                 "overstay": op.get("overstay"), "ext": op.get("ext"),
+                                 "overstay": op.get("overstay"), "oversize": op.get("oversize"), "ext": op.get("ext"),
                                  "ext_tp": op.get("ext_tp"), "ext_sl": op.get("ext_sl")}
     except Exception:
         pass
@@ -3481,6 +3481,20 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                     mail_msgs.append(msg)
                     line_msgs.append(("basis", msg))
                     pos_events.append(("basis_" + key, info["symbol"]))
+        # 1つの建玉で合計リスクの上限を超えていたら、登録された直後に1回だけ知らせる（LINEとメール）
+        if adv:
+            adv["oversize"] = bool(prev.get("oversize"))
+            if not adv["oversize"]:
+                try:
+                    om = oversize_message(p, info, side, adv.get("mode") or pos_mode(p), account_jpy())
+                except Exception as e:
+                    warn(f"ロットの判定に失敗 {p.get('symbol')}: {e}", tag="oversize", surface=False)
+                    om = None
+                if om:
+                    adv["oversize"] = True
+                    mail_msgs.append(om)
+                    line_msgs.append(("exit", om))
+                    pos_events.append(("oversize", info["symbol"]))
         # 想定保有時間の2倍超（メールだけ・1建玉につき1回）
         if adv:
             adv["overstay"] = bool(prev.get("overstay"))
@@ -3569,6 +3583,45 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
     return mail_msgs, line_msgs, advice_map, pos_events
 
 
+def account_jpy():
+    """資金（円）。環境変数 ACCOUNT_JPY が無ければ、アプリで入れた資金（data/account.json）を使う。
+       以前は環境変数しか見ておらず未設定のため0＝合計リスクの上限が一度も働いていなかった
+       （2026-12-02 AUD/JPY: 資金91,462円の8%にあたる7,314円の損切りを、上限5%のまま通していた）。"""
+    if ACCOUNT_JPY > 0:
+        return ACCOUNT_JPY
+    try:
+        d = read_json(data_path("account.json")) or {}
+        return max(0.0, float(d.get("equity") or 0))
+    except Exception:
+        return 0.0
+
+
+def position_risk_yen(p):
+    try:
+        return float(p.get("sl_pips") or 0) * PIP_SIZE * float(p.get("lot", DEFAULT_LOT))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def oversize_message(p, info, side, mode, equity):
+    """1つの建玉だけで合計リスクの上限（資金×RISK_CAP_PCT%）を超えていたら、ロットを減らす目安を返す。"""
+    cap = equity * RISK_CAP_PCT / 100 if equity > 0 else 0
+    risk = position_risk_yen(p)
+    if not cap or risk <= cap:
+        return None
+    try:
+        slp = float(p.get("sl_pips") or 0)
+    except (TypeError, ValueError):
+        return None
+    lot_ok = int(cap / (slp * PIP_SIZE) // 1000 * 1000) if slp > 0 else 0
+    return (f"⚠️ ロットが大きすぎます [{mode}] {info['symbol']} ({'買い' if side == 'long' else '売り'})\n"
+            f"  損切りに届くと -{risk:,.0f}円（資金{equity:,.0f}円の{risk / equity * 100:.1f}%）。"
+            f"上限は資金の{RISK_CAP_PCT:g}%＝{cap:,.0f}円です。\n"
+            f"  同じSL幅（{slp:g}pips）なら目安は {lot_ok:,}通貨まで（今 {float(p.get('lot', DEFAULT_LOT)):,.0f}通貨）。"
+            f"一部を決済して減らすか、次からロットを下げてください。\n"
+            f"  ※相場全体が急に動く時（円の一斉高など）は、どの手法でも損切りまで一気に届きます。1回の損失を小さく保つのが一番の備えです")
+
+
 def open_risk_yen(data):
     """保有中ポジションの合計リスク額（円）。SL幅×数量の合計。"""
     total = 0.0
@@ -3599,7 +3652,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     gaps, fired_today = {}, set()
     held = held_directions(data) if BLOCK_DUPLICATE else set()
     risk_now = open_risk_yen(data)
-    risk_cap = ACCOUNT_JPY * RISK_CAP_PCT / 100 if ACCOUNT_JPY > 0 else 0
+    _eq = account_jpy()
+    risk_cap = _eq * RISK_CAP_PCT / 100 if _eq > 0 else 0
     risk_full = bool(risk_cap and risk_now >= risk_cap)
     if risk_full:
         warn(f"合計リスクが上限に達しています（{risk_now:,.0f}円 / 上限{risk_cap:,.0f}円）。"
@@ -3774,7 +3828,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                            "mfe":adv.get("mfe"), "profit_atr":adv.get("profit_atr"),
                            "mode":adv.get("mode"), "basis":adv.get("basis"),
                            "basis_label":adv.get("basis_label"), "lock_r":adv.get("lock_r"),
-                           "overstay":adv.get("overstay"), "ext":adv.get("ext"),
+                           "overstay":adv.get("overstay"), "oversize":adv.get("oversize"), "ext":adv.get("ext"),
                            "ext_tp":adv.get("ext_tp"), "ext_sl":adv.get("ext_sl")})
             open_pos.append(op)
         elif p.get("status") == "closed":
@@ -3877,6 +3931,8 @@ def mail_subject(sig_events, pos_events, level_count):
             bits.append(f"{mark} " + "・".join(f(x) for x in got))
     if pick("overstay"):
         bits.append("⏱保有2倍超 " + "・".join(f(x) for x in pick("overstay")))
+    if pick("oversize"):
+        bits.append("⚠️ロット過大 " + "・".join(f(x) for x in pick("oversize")))
     if pick("ext"):
         bits.append("🚀TP延長 " + "・".join(f(x) for x in pick("ext")))
     if pick("lock"):
