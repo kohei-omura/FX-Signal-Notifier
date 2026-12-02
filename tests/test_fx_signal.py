@@ -5695,6 +5695,48 @@ class ToolsEntryLogSyncMessageTest(ToolsHarness, unittest.TestCase):
         self.assertNotIn("class=\"warn\"", got)
 
 
+class ToolsTradeDetailTest(ToolsHarness, unittest.TestCase):
+    """成績の一覧: モードの目印と、タップした時の振り返り（記録簿・再現・結果）。"""
+    LOG = [{"pos_id": "p1", "symbol": "GBP_JPY", "side": "買", "entry": 209.051, "logged_at": "2026-09-01 09:01:00",
+            "mode": "mtf", "mode_src": "position", "conf_mark": "🔴 見送り", "conf_pct": 38, "score": 0.41, "tech": 0.5,
+            "fund": 0.1, "rsi": 41.2, "adx": 23.5, "strength": "標準", "mtf_label": "1h↑上昇 / 4h↑上昇",
+            "mtf_vs_entry": "順張り", "news_near": False, "tp_pips": 30.9, "sl_pips": 19.3, "ctx_src": "entry"}]
+
+    def _setup(self, bt=None):
+        s = "__store['fxnavi_entrylog']=" + json.dumps(json.dumps(self.LOG, ensure_ascii=False)) + ";"
+        return s
+
+    def test_badges(self):
+        got = self._node("", "return [_modeBadge({mode:'mtf'}),_modeBadge({mode:'day'}),_modeBadge({mode:'swing'}),"
+                             "_modeBadge({mode:'scalp'}),_modeBadge({})];")
+        for want, h in zip(("上位足", "デイ", "スイング", "スキャル", "不明"), got):
+            self.assertIn(want, h)
+
+    def test_detail_shows_entry_context_result_and_replay(self):
+        tr = [self.trade(0, 3090, pair="GBP/JPY", entry=209.051, exit=209.36, pips=30.9)]
+        rv = {"trade_review": {"trades": [{"id": "p1", "result": "tp", "r": 1.6, "mfe": 1.7, "mae": 0.4, "mins": 375,
+                                           "alt": {"be05": 1.6, "be05_trail": 1.2}}]}}
+        body = ("entryLogAttach(); BT_CACHE=" + json.dumps(rv) + "; var x=loadTrades()[0];"
+                "return {x:x, h:tradeDetailHtml(x,_elById(x.elId),_rvById(x.elId)), list:(renderJournal(), "
+                "document.querySelector('#trlist').innerHTML)};")
+        got = self._node(self._setup(), body, tr)
+        self.assertEqual(got["x"]["elId"], "p1", "記録簿の行と結び付けていない")
+        h = got["h"]
+        for want in ("エントリー時の状況", "上位足フォロー", "🔴 見送り（38%）", "1h↑上昇 / 4h↑上昇", "順張り",
+                     "RSI ／ ADX", "41.2 ／ 23.5", "TP 209.360", "SL 208.858", "結果", "+3,090円",
+                     "値動きの再現", "TPで利確", "+1.70R", "-0.40R", "建値ストップ +1.60R", "値動き"):
+            self.assertIn(want, h)
+        self.assertIn("toggleTradeDetail(", got["list"])
+        self.assertIn("mb-mtf", got["list"], "一覧にモードの目印が無い")
+        self.assertIn("event.stopPropagation();delTrade", got["list"], "×で詳細が開いてしまう")
+
+    def test_detail_without_log_is_honest(self):
+        tr = [self.trade(0, -500, pair="USD/JPY", entry=150.0)]
+        got = self._node("", "var x=loadTrades()[0]; return tradeDetailHtml(x,null,null);", tr)
+        self.assertIn("記録簿に無い取引のため", got)
+        self.assertNotIn("値動きの再現", got)
+
+
 class ToolsBacktestParamsTest(ToolsHarness, unittest.TestCase):
     """ツールの簡易バックテストは、サーバーと同じ足・係数で回すこと。
     以前はデイを5分足・SL=ATR×1.0・TP=SL×1.5で回していた（実際は15分足・1.3・1.6）。"""
@@ -7354,7 +7396,7 @@ class TpExtendSimTest(unittest.TestCase):
         self.assertAlmostEqual(r["x_run"], tsr + 1.2 - 0.5)
 
 class TpExtendLiveTest(RunTestCase):
-    """TPの手前で伸ばす通知（本番）。①90%でTPを+2R先へ・逆指値をTPの半分へ ②元のTPを越えたら逆指値を元のTP−0.2Rへ。"""
+    """TPの手前で伸ばす通知（本番）。①70%でTPを+2R先へ・逆指値をTPの半分へ ②元のTPを越えたら逆指値を元のTP−0.2Rへ。"""
     P0 = {"id": "x1", "symbol": "USD_JPY", "side": "long", "entry": 100.0, "lot": 1000,
           "tp_pips": 36.0, "sl_pips": 20.0, "status": "open", "mode": "swing"}     # tsr 1.8, 1R=0.20円
 
@@ -7371,8 +7413,10 @@ class TpExtendLiveTest(RunTestCase):
         self.assertIn(str(ext["tp"]), msg); self.assertIn(str(ext["sl"]), msg)
 
     def test_no_signal_below_trigger_or_after_tp_was_passed(self):
-        cur = 100.0 + 0.8 * 1.8 * 0.2
+        cur = 100.0 + 0.6 * 1.8 * 0.2
         self.assertEqual(F.tp_ext_message(0, self.P0, self.info(cur), "long", "swing", cur)[:2], (0, None))
+        cur = 100.0 + 0.72 * 1.8 * 0.2                      # 70%を越えたら出す（早めて間に合うように）
+        self.assertEqual(F.tp_ext_message(0, self.P0, self.info(cur), "long", "swing", cur)[0], 1)
         # 回の合間に元のTPを越えていた＝OCOが約定しているはず
         mfe = 100.0 + 1.9 * 0.2
         self.assertEqual(F.tp_ext_message(0, self.P0, self.info(100.3), "long", "swing", mfe)[:2], (0, None))

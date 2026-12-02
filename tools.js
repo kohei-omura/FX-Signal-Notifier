@@ -483,7 +483,7 @@ function renderJournal(){
   $('#trlist').innerHTML=_ord.slice().reverse().map((o)=>{const x=o.x,i=o.i;
     const sd=x.side==='買い'?'<span style="color:var(--up)">買</span>':x.side==='売り'?'<span style="color:var(--down)">売</span>':'<span style="color:var(--mut)">—</span>';
     const dts=x.ts?new Date(x.ts).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'日時なし';
-    return `<div><span>${_markOf(x)}${escHtml(x.pair)} ${sd} <span style="opacity:.6">${dts}</span></span><span class="${x.yen>=0?'good':'warn'}">${yen(x.yen)} <span class="del" onclick="delTrade(${i})">×</span></span></div>`;}).join('');
+    return `<div class="trow" data-i="${i}" onclick="toggleTradeDetail(${i},this)"><span>${_markOf(x)}${_modeBadge(x)}${escHtml(x.pair)} ${sd} <span style="opacity:.6">${dts}</span></span><span class="${x.yen>=0?'good':'warn'}">${yen(x.yen)} <span class="del" onclick="event.stopPropagation();delTrade(${i})">×</span></span></div>`;}).join('');
   renderTodaySummary();
   try{ if(typeof renderRuleWhatIf==='function') renderRuleWhatIf(); }catch(e){}
 }
@@ -503,6 +503,133 @@ function _markOf(x){
   if(s.indexOf('🟡')>=0) return '🟡';
   if(s.indexOf('🔴')>=0) return '🔴';
   return '';
+}
+
+/* ===== モードの目印と、取引ごとの振り返り ===== */
+var MODE_BADGE={scalp:['スキャル','mb-scalp'],day:['デイ','mb-day'],swing:['スイング','mb-swing'],mtf:['上位足','mb-mtf']};
+function _modeBadge(x){
+  var m=x&&x.mode, b=MODE_BADGE[m];
+  if(!b) return '<span class="mb mb-unk" title="アプリに登録していない取引はモードが分かりません">不明</span>';
+  var src=x.modeSrc==='position'?'建玉の記録':(x.modeSrc==='recovered'?'TP/SL幅から割り出し':'当時の運用モード');
+  return '<span class="mb '+b[1]+'" title="モードの出所: '+src+'">'+b[0]+'</span>';
+}
+function _elById(id){ if(!id) return null; var a=_elLoad(); for(var k=a.length-1;k>=0;k--){ if(a[k]&&a[k].pos_id===id) return a[k]; } return null; }
+function _rvById(id){
+  try{ var tr=(BT_CACHE&&BT_CACHE.trade_review&&BT_CACHE.trade_review.trades)||[];
+       for(var k=0;k<tr.length;k++){ if(tr[k].id===id) return tr[k]; } }catch(e){}
+  return null;
+}
+function _fx(v,d){ return (v==null||v==='')?'—':(typeof v==='number'?(+v).toFixed(d==null?1:d):escHtml(String(v))); }
+function _sg(v,d){ return v==null?'—':((v>=0?'+':'')+(+v).toFixed(d==null?2:d)); }
+var TD_INTERVAL={scalp:'5min',day:'15min',mtf:'15min',swing:'1hour'};
+var TD_BARMIN={'5min':5,'15min':15,'1hour':60};
+function toggleTradeDetail(i,row){
+  var nx=row.nextElementSibling;
+  var box=row.parentNode;
+  if(nx&&nx.classList.contains('tdet')){ nx.remove(); row.classList.remove('open');
+    if(box&&!box.querySelector('.tdet')) box.classList.remove('has-open'); return; }
+  if(box) box.classList.add('has-open');     // 詳細を開いている間は一覧の高さ制限を外す（中で切れないように）
+  var t=loadTrades(), x=t[i]; if(!x) return;
+  var el=_elById(x.elId), rv=_rvById(x.elId);
+  var det=document.createElement('div'); det.className='tdet';
+  det.innerHTML=tradeDetailHtml(x,el,rv);
+  row.classList.add('open'); row.after(det);
+  // 1年検証（記録簿の再現）をまだ読んでいなければ、読んでから「値動きの再現」を足す
+  if(!BT_CACHE&&x.elId&&typeof loadBacktest==='function'){
+    loadBacktest().then(function(){ var rv2=_rvById(x.elId); if(rv2&&det.isConnected){
+      var keep=det.querySelector('.tdchart'); det.innerHTML=tradeDetailHtml(x,el,rv2);
+      var nc=det.querySelector('.tdchart'); if(keep&&nc) nc.replaceWith(keep); } }).catch(function(){});
+  }
+  drawTradeChart(det.querySelector('.tdchart'),x,el).catch(function(e){
+    var c=det.querySelector('.tdchart'); if(c) c.innerHTML='<div class="tdnote" style="padding:8px">チャートを読めませんでした（'+escHtml(String(e&&e.message||e))+'）</div>'; });
+}
+function tradeDetailHtml(x,el,rv){
+  var mode=x.mode||(el&&el.mode)||'', ML={scalp:'スキャル',day:'デイ',swing:'スイング',mtf:'上位足フォロー'};
+  var side=x.side||(el&&(el.side==='買'?'買い':el.side==='売'?'売り':'')), d=side==='売り'?-1:1;
+  var entry=x.entry!=null?+x.entry:(el&&el.entry!=null?+el.entry:null);
+  var tpP=x.tp_pips!=null?+x.tp_pips:(el&&el.tp_pips), slP=x.sl_pips!=null?+x.sl_pips:(el&&el.sl_pips);
+  var tpPx=(entry!=null&&tpP!=null)?(entry+d*tpP*0.01).toFixed(3):null, slPx=(entry!=null&&slP!=null)?(entry-d*slP*0.01).toFixed(3):null;
+  var hold=_tHold(x), r=(x.pips!=null&&slP)?(+x.pips/+slP):null;
+  var rows=function(a){ return '<table>'+a.filter(function(z){return z[1]!=null&&z[1]!=='';}).map(function(z){return '<tr><td>'+z[0]+'</td><td>'+z[1]+'</td></tr>';}).join('')+'</table>'; };
+  var h='';
+  h+='<div class="tdh">エントリー時の状況'+(el?'':'（記録簿に無い取引のため、分かることだけ）')+'</div>';
+  h+=rows([
+    ['日時',escHtml((el&&el.logged_at)?el.logged_at.slice(0,16)+' JST':(x.opened_at||''))+(el&&el.ctx_src==='logged'?' <span style="opacity:.6">（記録した時点の値）</span>':'')],
+    ['モード',mode?(ML[mode]||mode)+' '+_modeBadge(x):'不明'],
+    ['売買・建値',escHtml(side)+' '+(entry!=null?entry:'—')],
+    ['発注レベル',(tpPx?('TP '+tpPx+'（+'+_fx(tpP)+'p）'):'')+(slPx?(' ／ SL '+slPx+'（-'+_fx(slP)+'p）'):'')||null],
+    ['総合判定',el&&el.conf_mark?escHtml(el.conf_mark)+(el.conf_pct!=null?'（'+el.conf_pct+'%）':''):(x.smark?escHtml(x.smark):null)],
+    ['スコア',el&&el.score!=null?_sg(el.score)+' <span style="opacity:.6">テクニカル '+_sg(el.tech)+' ／ ファンダ '+_sg(el.fund)+'</span>':null],
+    ['RSI ／ ADX',(el&&(el.rsi!=null||el.adx!=null))?_fx(el.rsi)+' ／ '+_fx(el.adx)+(el.strength?'（'+escHtml(el.strength)+'）':''):null],
+    ['上位足',el&&(el.mtf_label||el.mtf_vs_entry)?escHtml(el.mtf_label||'')+(el.mtf_vs_entry?' → <b>'+escHtml(el.mtf_vs_entry)+'</b>':''):null],
+    ['重要指標',el&&el.news_near!=null?(el.news_near?'⚠️ 発表が近かった':'近くに無し'):null]
+  ]);
+  h+='<div class="tdh">結果</div>';
+  h+=rows([
+    ['決済',escHtml(x.closed_at||'')+(x.exit!=null?' @ '+x.exit:'')],
+    ['損益','<b class="'+(x.yen>=0?'good':'warn')+'">'+yen(x.yen)+'</b>'+(x.pips!=null?' ／ '+_sg(x.pips,1)+'pips':'')+(r!=null?' ／ '+_sg(r)+'R':'')],
+    ['保有時間',hold!==''?holdText(hold):null]
+  ]);
+  if(rv){
+    var RES={tp:'TPで利確',sl:'SLで損切り',open:'未決着'};
+    h+='<div class="tdh">値動きの再現（記録簿のTP/SLでOCOを置いたとして1分足でなぞった値）</div>';
+    h+=rows([
+      ['決着',(RES[rv.result]||escHtml(rv.result||''))+'（'+_sg(rv.r)+'R'+(rv.mins!=null?'・'+holdText(rv.mins):'')+'）'],
+      ['最大の含み益',rv.mfe!=null?'+'+(+rv.mfe).toFixed(2)+'R'+(rv.result==='sl'&&rv.mfe>=0.5?' <span class="warn">← 伸びてから損切りまで戻った</span>':''):null],
+      ['最大の含み損',rv.mae!=null?'-'+(+rv.mae).toFixed(2)+'R':null],
+      ['別の降り方なら',rv.alt?('建値ストップ '+_sg(rv.alt.be05)+'R ／ 通知の降り方 '+_sg(rv.alt.be05_trail)+'R'):null]
+    ]);
+  }
+  h+='<div class="tdh">値動き</div><div class="tdchart"><div class="tdnote" style="padding:8px">読み込み中…</div></div>';
+  h+='<div class="tdnote">点線＝建値、緑＝TP、赤＝SL。▲▼が建てた時刻、◆が決済した時刻。'+(mode?(ML[mode]||mode)+'の足（'+(TD_INTERVAL[mode]||'15min')+'）で表示':'15分足で表示')+'。</div>';
+  return h;
+}
+function holdText(m){ m=+m; if(!(m>=0)) return ''; if(m<60) return m+'分'; var h=Math.floor(m/60), mm=m%60; return h<48?(h+'時間'+(mm?mm+'分':'')):(Math.round(h/24*10)/10+'日'); }
+async function drawTradeChart(box,x,el){
+  if(!box) return;
+  if(typeof LIVE_PRICE_URL==='undefined'||!LIVE_PRICE_URL){ box.innerHTML='<div class="tdnote" style="padding:8px">WorkerのURLが未設定のため、チャートは出せません（⚙で設定）</div>'; return; }
+  var mode=x.mode||(el&&el.mode)||'', iv=TD_INTERVAL[mode]||'15min', bm=TD_BARMIN[iv];
+  var o=_tJst((el&&el.logged_at)||x.opened_at||''), c=_tJst(x.closed_at||'');
+  if(!o&&!c){ box.innerHTML='<div class="tdnote" style="padding:8px">日時が分からないため、チャートは出せません</div>'; return; }
+  o=o||c; c=c||o;
+  var pad=bm*60000*12, t0=o.getTime()-pad, t1=c.getTime()+pad;
+  if(t1-t0>bm*60000*400) t1=t0+bm*60000*400;              // 長すぎる保有は先頭400本まで
+  var days=[], dd=new Date(t0);
+  while(dd.getTime()<=t1+86400000){ days.push(new Date(dd.getTime()+9*3600e3).toISOString().slice(0,10).replace(/-/g,'')); dd=new Date(dd.getTime()+86400000); }
+  days=days.filter(function(v,k,a){return a.indexOf(v)===k;}).slice(0,12);
+  var base=LIVE_PRICE_URL.split('?')[0].replace(/\/$/,''), sym=String(x.pair||'').replace('/','_'), rows={};
+  await Promise.all(days.map(async function(ymd){
+    var path='/public/v1/klines?symbol='+sym+'&priceType=BID&interval='+iv+'&date='+ymd;
+    try{ var r=await fetch(base+'?path='+encodeURIComponent(path)+'&t='+Date.now(),{cache:'no-store'}); var j=await r.json();
+      (j.data||[]).forEach(function(q){ var t=+q.openTime; if(t>=t0&&t<=t1) rows[t]=[t,+q.open,+q.high,+q.low,+q.close]; }); }catch(e){}
+  }));
+  var b=Object.keys(rows).map(Number).sort(function(a,b){return a-b;}).map(function(t){return rows[t];});
+  if(b.length<3){ box.innerHTML='<div class="tdnote" style="padding:8px">この期間の足を取得できませんでした</div>'; return; }
+  var side=x.side||(el&&(el.side==='買'?'買い':'売り')), d=side==='売り'?-1:1;
+  var entry=x.entry!=null?+x.entry:(el&&el.entry!=null?+el.entry:null);
+  var tpP=x.tp_pips!=null?+x.tp_pips:(el&&el.tp_pips), slP=x.sl_pips!=null?+x.sl_pips:(el&&el.sl_pips);
+  var lv=[]; if(entry!=null){ lv.push(entry); if(tpP!=null) lv.push(entry+d*tpP*0.01); if(slP!=null) lv.push(entry-d*slP*0.01); }
+  if(x.exit!=null) lv.push(+x.exit);
+  var hi=Math.max.apply(null,b.map(function(q){return q[2];}).concat(lv)), lo=Math.min.apply(null,b.map(function(q){return q[3];}).concat(lv));
+  var W=340,H=170,L=4,R=62,T=8,B=16, cw=(W-L-R)/b.length;
+  var X=function(k){return L+cw*(k+.5);}, Y=function(v){return T+(H-T-B)*(hi-v)/((hi-lo)||1);};
+  var near=function(ms){ var bi=0,bd=Infinity; b.forEach(function(q,k){ var dd=Math.abs(q[0]-ms); if(dd<bd){bd=dd;bi=k;} }); return bi; };
+  var s='';
+  b.forEach(function(q,k){ var up=q[4]>=q[1], col=up?'#4ade9b':'#ff7a8a';
+    s+='<line x1="'+X(k).toFixed(1)+'" y1="'+Y(q[2]).toFixed(1)+'" x2="'+X(k).toFixed(1)+'" y2="'+Y(q[3]).toFixed(1)+'" stroke="'+col+'" stroke-width="1" opacity=".8"/>';
+    var y1=Y(Math.max(q[1],q[4])), y2=Y(Math.min(q[1],q[4]));
+    s+='<rect x="'+(X(k)-Math.max(.8,cw*.32)).toFixed(1)+'" y="'+y1.toFixed(1)+'" width="'+Math.max(1.6,cw*.64).toFixed(1)+'" height="'+Math.max(.8,y2-y1).toFixed(1)+'" fill="'+col+'" opacity=".85"/>'; });
+  var hl=function(v,col,lab,dash){ if(v==null||isNaN(v)) return ''; var y=Y(v).toFixed(1);
+    return '<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="'+col+'" stroke-width="1" '+(dash?'stroke-dasharray="3 3"':'')+'/>'
+      +'<text x="'+(W-R+3)+'" y="'+(+y+3)+'" font-size="8.5" fill="'+col+'" font-family="monospace">'+lab+' '+(+v).toFixed(3)+'</text>'; };
+  if(entry!=null){ s+=hl(entry,'#e9edf3','建',true); if(tpP!=null) s+=hl(entry+d*tpP*0.01,'#4ade9b','TP'); if(slP!=null) s+=hl(entry-d*slP*0.01,'#ff7a8a','SL'); }
+  var oi=near(o.getTime()), ci=near(c.getTime());
+  if(entry!=null){ var ey=Y(entry); s+='<text x="'+X(oi).toFixed(1)+'" y="'+(d>0?ey+11:ey-4).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#cda86a">'+(d>0?'▲':'▼')+'</text>'; }
+  if(x.exit!=null){ s+='<text x="'+X(ci).toFixed(1)+'" y="'+(Y(+x.exit)+3.5).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#cda86a">◆</text>'; }
+  var lab=function(ms){ var j=new Date(ms+9*3600e3); return (j.getUTCMonth()+1)+'/'+j.getUTCDate()+' '+('0'+j.getUTCHours()).slice(-2)+':'+('0'+j.getUTCMinutes()).slice(-2); };
+  s+='<text x="'+L+'" y="'+(H-3)+'" font-size="8.5" fill="#8893a4" font-family="monospace">'+lab(b[0][0])+'</text>';
+  s+='<text x="'+(W-R)+'" y="'+(H-3)+'" font-size="8.5" text-anchor="end" fill="#8893a4" font-family="monospace">'+lab(b[b.length-1][0])+'</text>';
+  box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block">'+s+'</svg>';
 }
 /* ===== CSVとアプリ決済の突合・統合 =====
    証券会社CSV: 正確な約定日時・建値・決済値・pips
@@ -715,13 +842,15 @@ function entryLogAttach(){
     });
     return best;
   };
-  var t=loadTrades(), filled=0, fixed=0, fuzzy=0;
+  var t=loadTrades(), filled=0, fixed=0, fuzzy=0, linkedIds=0;
   t.forEach(function(x){
     if(x.entry==null||x.entry==='') return;
     var arr=idx[String(x.pair||'')+'@'+(+x.entry).toFixed(3)];
     var e=arr?pick(arr,x):null;
     if(!e){ e=near(x); if(e&&!x.elSrc) fuzzy++; }
     if(!e) return;
+    // 振り返り用に、どの記録簿の行と結び付いたかを残す（取引をタップした時の詳細に使う）
+    if(e.pos_id&&x.elId!==e.pos_id){ x.elId=e.pos_id; linkedIds++; }
     /* 既に紐付け済みでも、判定マークがスナップショット由来なら付け直す。
        スナップショットは5分ごとのサンプルなので、エントリーした瞬間の値とは
        限らない。実例: 9/10 19:33 の USD/JPY は記録簿では 🟡保留・検討(54%)
@@ -768,7 +897,7 @@ function entryLogAttach(){
     if(!x.ctxSrc&&e.ctx_src) x.ctxSrc=e.ctx_src;
     x.elSrc='entrylog'; filled++;
   });
-  if(filled) saveTrades(t);
+  if(filled||linkedIds) saveTrades(t);
   var linked=t.filter(function(x){return x.elSrc==='entrylog';}).length;
   var first=log.map(function(e){return String(e&&e.logged_at||'');}).filter(Boolean).sort()[0]||'';
   return {filled:filled,total:t.length,fixed:fixed,linked:linked,fuzzy:fuzzy,firstLog:first.slice(0,10)};
