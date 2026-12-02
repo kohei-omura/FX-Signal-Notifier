@@ -505,6 +505,60 @@ function _markOf(x){
   return '';
 }
 
+
+/* ===== 📘 学びノート =====
+   data/learnings.json（確かめたこと・実際の取引から学んだこと）を一覧にする。
+   ev がある項目は、backtest.json の最新の検証結果を「根拠」として並べる（回し直すと数字も新しくなる）。 */
+var LEARN_CACHE=null, LEARN_CAT='★';
+async function loadLearnings(){
+  var c=_ghCfg(), urls=[];
+  if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/learnings.json');
+  urls.push('./data/learnings.json');
+  for(var i=0;i<urls.length;i++){
+    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok){ LEARN_CACHE=await r.json(); return LEARN_CACHE; } }catch(e){}
+  }
+  return null;
+}
+function _lf(v,d){ return v==null?'—':((v>=0?'+':'')+(+v).toFixed(d==null?3:d)); }
+function learnEvidence(key,bt){
+  bt=bt||{};
+  try{
+    if(key==='tp_ext'){ var m=bt.tp_ext&&bt.tp_ext.mtf, w=bt.tp_ext&&bt.tp_ext.swing;
+      if(!m) return '';
+      var g=function(r,k){ return ((r.variants||{})[k]||{}).avg_r; };
+      return '5年検証: 上位足 '+_lf(g(m,'c_rule'))+'R → '+_lf(g(m,'c_ext2_t70'))+'R'+(w?' ／ スイング '+_lf(g(w,'c_rule'))+'R → '+_lf(g(w,'c_ext2_t70'))+'R':'')+'（'+escHtml(String(m.generated_at||'').slice(0,10))+'）'; }
+    if(key==='sl_sweep'){ var s=bt.sl_sweep&&bt.sl_sweep.mtf; if(!s) return '';
+      var cur=(s.variants||[]).filter(function(v){return v.current;})[0], wide=(s.variants||[]).filter(function(v){return v.slm===2.7&&v.keep==='tp';})[0];
+      return '5年検証: 今の幅 '+_lf(cur&&cur.tp_sl&&cur.tp_sl.avg_r)+'R（勝率'+(cur&&cur.tp_sl&&cur.tp_sl.winrate)+'%） ／ 広げても '+_lf(wide&&wide.tp_sl&&wide.tp_sl.avg_r)+'R（勝率'+(wide&&wide.tp_sl&&wide.tp_sl.winrate)+'%）'; }
+    if(key==='limit_entry'){ var l=bt.limit_entry&&bt.limit_entry.mtf; if(!l) return '';
+      var v=l.variants||{}; return '5年検証（上位足）: 成行 '+_lf(v.market&&v.market.avg_r)+'R ／ 0.2R有利な指値 '+_lf(v.lim20&&v.lim20.per_signal&&v.lim20.per_signal.avg_r)+'R（約定'+(v.lim20&&v.lim20.fill_rate)+'%・勝率'+(v.lim20&&v.lim20.filled&&v.lim20.filled.winrate)+'%）'; }
+    if(key==='night'){ var n=bt.monthday&&bt.monthday.jpy&&bt.monthday.jpy.nights; if(!n) return '';
+      var out=[]; ['USD_JPY','GBP_JPY','AUD_JPY','EUR_JPY'].forEach(function(sym){ var c=(n[sym]||{}).cells||{};
+        var a=((c['他・夜']||{}).all||{}).per_1000h, b=((c['他・昼']||{}).all||{}).per_1000h;
+        if(a&&b) out.push(sym.replace('_JPY','')+' '+(a/b).toFixed(1)+'倍'); });
+      return out.length?'5年検証: 夜は昼の '+out.join('・')+'（1時間で0.5%以上の急落）':''; }
+    if(key==='monthday'){ var e=bt.monthday&&bt.monthday.jpy&&bt.monthday.jpy.events; if(!e) return '';
+      var u=(e.USD_JPY||{}).compare||{}; return '5年検証（USD/JPY）: 月初は他の '+(u.all&&u.all.ratio)+'倍（前半 '+(u.h1&&u.h1.ratio)+'倍 ／ 後半 '+(u.h2&&u.h2.ratio)+'倍）'; }
+    if(key==='intervention'){ var iv=bt.intervention&&bt.intervention.jpy; if(!iv) return '';
+      return '5年検証: 円の一斉高はゾーン内 '+(iv.events&&iv.events['in'])+'回 ／ 外 '+(iv.events&&iv.events.out)+'回（ゾーン内は '+iv.ratio+'倍）'; }
+    if(key==='hist5'){ var h=bt.hist5||{}, W={good:'勝ち確定',bad:'負け確定',und:'未確定'}, L={mtf:'上位足',swing:'スイング',day:'デイ',scalp:'スキャル'};
+      var parts=['mtf','swing','day','scalp'].filter(function(k){return h[k]&&h[k].advice;}).map(function(k){var a=h[k].advice; return L[k]+' '+_lf(a.all&&a.all.avg_r)+'R（'+(W[a.verdict]||'未確定')+'）';});
+      return parts.length?'5年検証: '+parts.join(' ／ '):''; }
+  }catch(e){}
+  return '';
+}
+function renderLearnings(){
+  var el=document.getElementById('learnings'); if(!el) return;
+  var d=LEARN_CACHE; if(!d||!d.items){ el.innerHTML='<div class="note">学びノートを読み込めませんでした。</div>'; return; }
+  var cats=['★'].concat(d.items.map(function(x){return x.cat;}).filter(function(v,i,a){return v&&a.indexOf(v)===i;})).concat(['すべて']);
+  var items=d.items.filter(function(x){ return LEARN_CAT==='すべて'||(LEARN_CAT==='★'?x.star:x.cat===LEARN_CAT); });
+  el.innerHTML='<div class="lfilter">'+cats.map(function(c){return '<button class="'+(c===LEARN_CAT?'on':'')+'" onclick="LEARN_CAT=\''+c+'\';renderLearnings()">'+(c==='★'?'★ 大事なもの':escHtml(c))+'</button>';}).join('')+'</div>'
+    +items.map(function(x){ var ev=x.ev?learnEvidence(x.ev,BT_CACHE):'';
+      return '<div class="ln"><div class="lt">'+(x.star?'<span class="lstar">★</span>':'')+escHtml(x.title)+'</div>'
+        +'<div class="lm"><span class="lc">'+escHtml(x.cat||'')+'</span>'+escHtml(x.date||'')+'</div>'
+        +'<div class="lb">'+escHtml(x.body||'')+'</div>'+(ev?'<div class="le">📊 '+ev+'</div>':'')+'</div>'; }).join('')
+    +'<div class="note" style="margin-top:8px">最終更新 '+escHtml(d.updated||'')+'。毎週日曜の朝に、★の項目と最近の学びをメールでも届けます。</div>';
+}
 /* ===== モードの目印と、取引ごとの振り返り ===== */
 var MODE_BADGE={scalp:['スキャル','mb-scalp'],day:['デイ','mb-day'],swing:['スイング','mb-swing'],mtf:['上位足','mb-mtf']};
 function _modeBadge(x){
@@ -2149,7 +2203,7 @@ function importBackup(){
 }
 // 共通UX-1: セクションのアコーディオン
 /* ⓪(4)は後から足した区画。開閉を一度も触っていない人にも最初は開いて見せる。 */
-var SEC_DEFAULT_OPEN={0:true,4:true};
+var SEC_DEFAULT_OPEN={0:true,4:true,learn:true};   // 学びノートは最初から開いておく（忘れないため）
 function _secOpen(st,idx){ return (st&&st[idx]!=null)?!!st[idx]:!!SEC_DEFAULT_OPEN[idx]; }
 function toggleSection(idx){try{var st=JSON.parse(localStorage.getItem('fxnavi_sec_open')||'null')||{};st[idx]=!_secOpen(st,idx);localStorage.setItem('fxnavi_sec_open',JSON.stringify(st));applySections();}catch(e){}}
 function applySections(){var st;try{st=JSON.parse(localStorage.getItem('fxnavi_sec_open')||'null');}catch(e){st=null;}if(!st)st={};
@@ -2513,6 +2567,7 @@ async function bootRefresh(){
   }
   try{ signalInfer(await loadFwdLog()); }catch(e){}
   try{ await loadBacktest(); }catch(e){}
+  try{ await loadLearnings(); renderLearnings(); }catch(e){}
   try{ renderJournal(); }catch(e){}
   try{ riskSlHint(); }catch(e){}
   try{ if(typeof renderProfitPanels==='function') renderProfitPanels(); }catch(e){}

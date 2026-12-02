@@ -2125,6 +2125,53 @@ def sub_mode_signals(data, subs=None):
     return out, events
 
 
+# ===== 急落注意日（合図に目立つ注意を添える） =====
+# 使う人の希望（2026-12-02）: 急落の可能性が高い日だけ、通知で気づけるように目立たせる。
+# 5年検証（backtest.json の monthday）で分かったことをそのまま使う:
+#   ・月初（1〜5日）… 直近2年半は通貨ごとの急落が2〜3倍（5年を通しては確定していない＝その旨を書く）
+#   ・夜（21時〜翌2時）… 急落が昼の約1.7〜3.2倍（5年・4通貨すべてで確認）
+#   ・重要指標（High）の日 … 経済指標カレンダーにある日
+# 「注意日」は月初か重要指標の日。その日の夜は一段強く出す。合図は止めない（表示だけ）。
+CRASH_MONTH_START = (1, 5)
+CRASH_NIGHT_HOURS = (21, 22, 23, 0, 1)
+CRASH_COUNTRIES = {"JPY", "USD", "EUR", "GBP", "AUD"}
+
+
+def crash_alert(now=None):
+    """今日が急落注意日なら {"on", "night", "label", "reasons", "events"} を返す。違えば None。"""
+    now = now or datetime.datetime.now(JST)
+    # 夜は日付をまたぐ（0〜2時は前日の夜の続き）。月初の判定は「その夜が始まった日」で見る
+    base = now - datetime.timedelta(hours=3) if now.hour in (0, 1) else now
+    month_start = CRASH_MONTH_START[0] <= base.day <= CRASH_MONTH_START[1]
+    day_s = base.strftime("%Y-%m-%d")
+    evs = []
+    for c, t, title in load_news_events():
+        if c in CRASH_COUNTRIES and t.strftime("%Y-%m-%d") == day_s:
+            evs.append(f"{t:%H:%M} {c} {title}")
+    if not (month_start or evs):
+        return None
+    night = now.hour in CRASH_NIGHT_HOURS
+    reasons = []
+    if month_start:
+        reasons.append(f"月初（{base.day}日）: 直近2年半は急落が2〜3倍（5年を通しては未確定）")
+    if night:
+        reasons.append("夜（21時〜翌2時）: 急落が昼の約2〜3倍（5年・4通貨で確認）")
+    if evs:
+        reasons.append("重要指標: " + "／".join(evs[:4]))
+    label = "・".join(x for x, ok in (("月初", month_start), ("重要指標", bool(evs)), ("夜", night)) if ok)
+    return {"on": True, "night": night, "label": label, "reasons": reasons, "events": evs[:6]}
+
+
+def crash_banner(alert):
+    """通知のいちばん上に置く注意（LINEのプレビューでも目に入るように）。"""
+    if not alert:
+        return ""
+    bar = "🚨🚨🚨" if alert.get("night") else "🚨"
+    return (f"{bar} 急落注意日（{alert['label']}） {bar}\n"
+            + "".join(f"  ・{r}\n" for r in alert["reasons"])
+            + "  ▶ロットは上限内で控えめに。建てたらすぐOCO（損切り）を入れる\n\n")
+
+
 def load_news_events():
     """news_blackout.json を読み、(country, datetime(JST), title) のリストを返す（1回キャッシュ）。"""
     global _NEWS_CACHE
@@ -3954,6 +4001,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         **({"hist5_sess": {m: hist5_sessions(m) for m in load_hist5()}} if load_hist5() else {}),
         **({"intervention": dict(_INTV, evidence=intervention_evidence())}
            if (INTV_SHOW and _INTV and _INTV.get("on")) else {}),
+        **({"crash_alert": _ca} if (market_open and (_ca := crash_alert())) else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
                      "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
@@ -4346,6 +4394,11 @@ def main():
     if not (line_parts or mail_parts):
         print(f"[INFO] {now_str} 通知なし（mode={MODE}）。"); return
     subject = mail_subject(sig_events, pos_events, len(m1))
+    # 急落注意日に合図を送る時は、件名の先頭とLINEのいちばん上に目立つ注意を置く
+    _alert = crash_alert() if (market_open and (notify or sub_parts)) else None
+    if _alert:
+        subject = subject.replace(f"【FX/{MODE}】",
+                                  f"【FX/{MODE}】{'🚨🚨' if _alert['night'] else '🚨'}急落注意日 / ", 1)
     # 1行目に要約を置く。LINEの通知プレビューとメール件名の両方が中身で分かるようになる。
     head = f"{subject[len(f'【FX/{MODE}】'):]}\n📊 FX通知 [{MODE}] {now_str}\n\n"
     tail = "\n\n※スコアは目安です。最適値の保証ではなく自己責任で。"
@@ -4370,7 +4423,9 @@ def main():
                 line_parts = keep
     if line_parts:
         print("[LINE]\n" + "\n\n".join(line_parts))
-        sent = notify_line(head + "\n\n".join(line_parts) + tail)
+        # 注意はエントリーの合図をLINEに載せる時だけ（🔒だけの回には付けない）
+        _ban = crash_banner(_alert) if (_alert and any(t in notify or t in sub_parts for t in line_parts)) else ""
+        sent = notify_line(head + _ban + "\n\n".join(line_parts) + tail)
         if sent:
             save_line_pending([])
             check_line_quota()
@@ -4381,7 +4436,7 @@ def main():
                 keep.setdefault(t, {"text": t, "at": now_ts})
             save_line_pending(list(keep.values()))
     if mail_parts:
-        mail_ok = notify_mail(subject, head + "\n\n".join(mail_parts) + tail)
+        mail_ok = notify_mail(subject, head + crash_banner(_alert) + "\n\n".join(mail_parts) + tail)
         if not mail_ok:
             # 送れなかった「2倍超」は、次の回にもう一度知らせる（状態を元に戻す）
             fresh = [i for i, a in (advice_map or {}).items()

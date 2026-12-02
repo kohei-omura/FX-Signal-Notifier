@@ -594,6 +594,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <div class="dcnt-c"><i>最高連チャン</i><b id="dc-run">0</b></div>
     </div>
   </div>
+  <div id="crashblock"></div>
   <div id="intvblock"></div>
   <div id="sessblock"></div>
   <div id="markevid"></div>
@@ -1858,6 +1859,20 @@ const SESSION_BLOCK_JS={day:{'NY(21-6)':'NY時間(21〜6時)のデイは1年検�
 function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)return '東京(9-15)'; if(h>=15&&h<21)return '欧州(15-21)'; return 'NY(21-6)'; }
 /* 介入警戒（サーバーが status.json に載せた時だけ）。ドル円が半年の高値圏にある間は、
    円が全通貨に対して一斉に買われると円クロスの買いが損切りまで一気に届く（2026-12-02 22:10 の実例）。 */
+/* 急落注意日（月初・重要指標の日。夜は一段強く）。サーバーが status.json に載せた日だけ出す。 */
+function renderCrashAlert(){
+  const el=document.getElementById('crashblock'); if(!el) return;
+  const a=S&&S.crash_alert;
+  if(!a||!a.on){ el.innerHTML=''; return; }
+  const strong=!!a.night;
+  el.innerHTML='<div class="card" style="margin-bottom:10px;border:1.5px solid var(--down);'
+    +'background:linear-gradient(135deg,rgba(255,123,140,'+(strong?'.18':'.10')+'),rgba(255,123,140,.03))">'
+    +'<div class="ev" style="font-weight:800;font-size:'+(strong?'16px':'14.5px')+';color:var(--down)">'
+    +(strong?'🚨🚨🚨 ':'🚨 ')+'急落注意日（'+escHtml(a.label||'')+'）'+(strong?' 🚨🚨🚨':'')+'</div>'
+    +'<div class="er" style="font-size:12.5px;line-height:1.85;margin-top:4px">'
+    +(a.reasons||[]).map(function(r){return '・'+escHtml(r);}).join('<br>')
+    +'<br><b>▶ ロットは上限内で控えめに。建てたらすぐOCO（損切り）を入れる</b></div></div>';
+}
 function renderIntervention(){
   const el=document.getElementById('intvblock'); if(!el) return;
   const z=S&&S.intervention;
@@ -2674,6 +2689,7 @@ function render(){
   try{renderMarkEvidence();}catch(e){}
   try{renderSessionBlock();}catch(e){}
   try{renderIntervention();}catch(e){}
+  try{renderCrashAlert();}catch(e){}
   try{renderSubSignals();}catch(e){}
   renderModeWarn();
   renderStale();

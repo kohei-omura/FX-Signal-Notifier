@@ -1,0 +1,36 @@
+name: Weekly digest (mail)
+
+# 毎週日曜の朝に「忘れないこと（学びノートの★）・最近の学び・先週の成績・今週の急落注意日」をメールで届ける。
+# LINEの月200通の枠は使わない。中身は engine/weekly_digest.py。
+
+on:
+  schedule:
+    - cron: '37 23 * * 6'   # 毎週日曜 08:37 JST（土曜 23:37 UTC）。5年検証(06:43)と指標カレンダー(06:00)の後
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '送らずに中身だけ表示する'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Send weekly digest
+        env:
+          DIGEST_DRY_RUN:     ${{ inputs.dry_run && '1' || '' }}
+          GMAIL_ADDRESS:      ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO:            ${{ secrets.MAIL_TO }}
+        run: python engine/weekly_digest.py

@@ -5796,6 +5796,27 @@ class ToolsWrongLinkTest(ToolsHarness, unittest.TestCase):
         self.assertEqual(got["mode"], "day")
 
 
+class ToolsLearningsTest(ToolsHarness, unittest.TestCase):
+    """📘 学びノート。★の絞り込みと、backtest.json の検証結果を根拠として並べる。"""
+
+    def test_render_with_evidence(self):
+        with open(os.path.join(ROOT, "data", "learnings.json"), encoding="utf-8") as f:
+            learn = json.load(f)
+        bt = {"tp_ext": {"mtf": {"generated_at": "2026-12-02 16:14 JST", "variants": {
+                  "c_rule": {"avg_r": 0.007}, "c_ext2_t70": {"avg_r": 0.019}}}},
+              "monthday": {"jpy": {"nights": {"USD_JPY": {"cells": {"他・夜": {"all": {"per_1000h": 8.02}},
+                                                                   "他・昼": {"all": {"per_1000h": 2.52}}}}}}}}
+        body = ("LEARN_CACHE=" + json.dumps(learn, ensure_ascii=False) + "; BT_CACHE=" + json.dumps(bt, ensure_ascii=False) + ";"
+                "var d=document.querySelector('#learnings');"
+                "renderLearnings(); var a=d.innerHTML; LEARN_CAT='すべて'; renderLearnings(); return [a, d.innerHTML];")
+        star, all_ = self._node("", body)
+        self.assertIn("建てたらすぐOCO", star)
+        self.assertNotIn("介入警戒の注意は不要", star, "★の絞り込みで★でない項目が出ている")
+        self.assertIn("介入警戒の注意は不要", all_)
+        self.assertIn("+0.007R → +0.019R", star, "TP延長の根拠の数字が出ていない")
+        self.assertIn("USD 3.2倍", star, "夜の急落の根拠の数字が出ていない")
+
+
 class ToolsBacktestParamsTest(ToolsHarness, unittest.TestCase):
     """ツールの簡易バックテストは、サーバーと同じ足・係数で回すこと。
     以前はデイを5分足・SL=ATR×1.0・TP=SL×1.5で回していた（実際は15分足・1.3・1.6）。"""
@@ -7707,6 +7728,99 @@ class InterventionZoneTest(unittest.TestCase):
         F._INTV = {"on": True, "usd": 161.45, "high": 161.48, "gap_pct": 0.02}
         F.INTV_SHOW = False
         self.assertEqual(F.intervention_line("買い"), "", "検証で出さないと決めたのに出している")
+
+class CrashAlertTest(RunTestCase):
+    """急落注意日（月初・重要指標の日）。夜は一段強く出す。合図は止めない。"""
+
+    def _at(self, y, m, d, h, mi=0):
+        return datetime.datetime(y, m, d, h, mi, tzinfo=F.JST)
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, F, "load_news_events", F.load_news_events)
+        F.load_news_events = lambda: [("USD", self._at(2026, 12, 9, 22, 30), "CPI m/m"),
+                                      ("CHF", self._at(2026, 12, 10, 16, 30), "SNB")]
+
+    def test_month_start_and_night(self):
+        a = F.crash_alert(self._at(2026, 12, 2, 22, 10))
+        self.assertTrue(a and a["night"])
+        self.assertEqual(a["label"], "月初・夜")
+        a = F.crash_alert(self._at(2026, 12, 3, 10, 0))
+        self.assertTrue(a and not a["night"])
+        self.assertIsNone(F.crash_alert(self._at(2026, 12, 15, 22, 0)), "月中のふつうの日は注意日ではない")
+
+    def test_night_after_midnight_belongs_to_the_previous_day(self):
+        a = F.crash_alert(self._at(2026, 12, 6, 0, 30))     # 5日の夜の続き
+        self.assertTrue(a and a["night"] and "月初" in a["label"])
+        self.assertIsNone(F.crash_alert(self._at(2026, 12, 7, 0, 30)))
+
+    def test_news_day_and_countries(self):
+        a = F.crash_alert(self._at(2026, 12, 9, 13, 0))
+        self.assertTrue(a and "重要指標" in a["label"])
+        self.assertIn("22:30 USD CPI m/m", a["reasons"][-1])
+        self.assertIsNone(F.crash_alert(self._at(2026, 12, 10, 13, 0)), "円の通貨ペアに関係ない国の指標まで拾っている")
+
+    def test_banner_is_prominent(self):
+        b = F.crash_banner(F.crash_alert(self._at(2026, 12, 2, 22, 10)))
+        self.assertTrue(b.startswith("🚨🚨🚨 急落注意日（月初・夜）"))
+        self.assertIn("OCO", b)
+        self.assertEqual(F.crash_banner(None), "")
+
+    def test_signal_message_gets_banner_and_subject_tag(self):
+        self.addCleanup(setattr, F, "crash_alert", F.crash_alert)
+        F.crash_alert = lambda now=None: {"on": True, "night": True, "label": "月初・夜",
+                                          "reasons": ["月初（2日）: テスト"], "events": []}
+        self.write(F.MODE_FILE, {"mode": "mtf"})
+        self.write(F.POSITIONS_FILE, {"positions": []})
+        for name in ("entry_side", "mtf_view", "spread_blocks_entry", "market_is_open"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        F.entry_side = lambda s_, t_, r_, th_, aligned=None, pullback=None: ("買い" if s_ == "USD_JPY" else None)
+        F.mtf_view = lambda symbol: {"aligned": 1, "label": "1h↑ / 4h↑"}
+        F.spread_blocks_entry = lambda sp, sl_pips: None
+        F.market_is_open = lambda: True
+        F.main()
+        subj, body = self.sent["mail"][-1]
+        self.assertIn("🚨🚨急落注意日", subj)
+        self.assertIn("🚨🚨🚨 急落注意日（月初・夜）", body)
+        self.assertEqual(self.status()["crash_alert"]["label"], "月初・夜")
+
+class WeeklyDigestTest(unittest.TestCase):
+    """毎週日曜のまとめメール（学びノートの★・最近の学び・先週の成績・今週の急落注意日）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import weekly_digest as W
+        cls.W = W
+
+    def test_digest_content(self):
+        with open(os.path.join(ROOT, "data", "learnings.json"), encoding="utf-8") as f:
+            learn = json.load(f)
+        bt = {"trade_review": {"trades": [
+            {"at": "2026-12-01 10:00", "r": 1.6, "mode": "mtf", "result": "tp", "mfe": 1.7},
+            {"at": "2026-12-02 21:41", "r": -1.0, "mode": "swing", "result": "sl", "mfe": 0.6},
+            {"at": "2026-11-01 10:00", "r": -1.0, "mode": "day", "result": "sl", "mfe": 0.1}]}}
+        news = {"events": [{"country": "USD", "time": "2026-12-04 22:30", "title": "Non-Farm Employment Change"},
+                           {"country": "CAD", "time": "2026-12-04 22:30", "title": "Employment Change"}]}
+        subj, body = self.W.build_digest(learn, bt, news, today=datetime.date(2026, 12, 2))
+        self.assertIn("週のまとめ", subj)
+        for x in learn["items"]:
+            if x.get("star"):
+                self.assertIn(x["title"], body, "★の項目が載っていない")
+        self.assertIn("2件 ／ 合計 +0.6R", body, "先週の成績が違う（7日より前の取引を混ぜていないか）")
+        self.assertIn("いったん+0.5R以上伸びてから戻った", body)
+        self.assertIn("12/04(金) 22:30 USD Non-Farm", body)
+        self.assertNotIn("CAD", body, "円の通貨ペアに関係ない国の指標を載せている")
+        self.assertIn("月初: 12/02〜12/04", body)
+
+    def test_learnings_file_is_well_formed(self):
+        with open(os.path.join(ROOT, "data", "learnings.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertTrue(d["items"])
+        for x in d["items"]:
+            self.assertTrue(x.get("title") and x.get("date") and x.get("cat"), x)
+            datetime.date.fromisoformat(x["date"])
+            if x.get("ev"):
+                self.assertIn(x["ev"], ("tp_ext", "sl_sweep", "limit_entry", "night", "monthday", "intervention", "hist5"))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
