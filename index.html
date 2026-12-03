@@ -19,12 +19,12 @@
   :root{
     --bg:#0a0d14;--panel:#11151f;--panel2:#161b27;--line:#222a3a;
     --ink:#e8ecf4;--mut:#7e899e;--dim:#566074;
-    --up:#4ade9b;--down:#ff7a8a;--gold:#cda86a;--buy:#4ade9b;--sell:#ff7a8a;
+    --up:#4ade9b;--down:#ff7a8a;--gold:#38d6f5;--buy:#4ade9b;--sell:#ff7a8a;
     --mono:'IBM Plex Mono',monospace;--jp:'Zen Kaku Gothic New',sans-serif;--serif:'Shippori Mincho',serif;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--ink);font-family:var(--jp);min-height:100vh;line-height:1.5;-webkit-font-smoothing:antialiased;
-    background-image:radial-gradient(900px 500px at 80% -10%,rgba(205,168,106,.10),transparent 60%),radial-gradient(700px 500px at -10% 10%,rgba(74,222,155,.07),transparent 55%);}
+    background-image:radial-gradient(900px 500px at 80% -10%,rgba(56,214,245,.10),transparent 60%),radial-gradient(700px 500px at -10% 10%,rgba(74,222,155,.07),transparent 55%);}
   .wrap{max-width:880px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
   header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:22px}
   .brand{font-family:var(--serif);font-size:26px;letter-spacing:.04em;line-height:1.1}
@@ -59,11 +59,11 @@
   .card.simple .pdetail{display:none}
   .card{transition:order .3s,transform .3s}
   .dettog{margin-top:10px;width:100%;padding:7px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.03);color:var(--mut);font-size:12px;cursor:pointer}
-  .qabtn{margin-left:auto;padding:7px 12px;border:1px solid rgba(205,168,106,.5);border-radius:9px;background:rgba(205,168,106,.12);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer}
+  .qabtn{margin-left:auto;padding:7px 12px;border:1px solid rgba(56,214,245,.5);border-radius:9px;background:rgba(56,214,245,.12);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer}
   .vtb{margin-left:4px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--mut);font-size:12px;cursor:pointer}
-  .vtb.on{background:#cda86a;color:#1a1206;font-weight:700;border-color:#cda86a}
+  .vtb.on{background:#38d6f5;color:#03121d;font-weight:700;border-color:#38d6f5}
   #verdictbar{margin:0 0 12px;padding:10px 13px;border:1px solid var(--line);border-radius:11px;background:var(--card);font-size:13px;cursor:pointer;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-  #verdictbar.hot{border-color:rgba(205,168,106,.55);background:rgba(205,168,106,.10)}
+  #verdictbar.hot{border-color:rgba(56,214,245,.55);background:rgba(56,214,245,.10)}
   #verdictbar .vseg{white-space:nowrap}
   .meter{margin-top:9px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px}
   .meter b{font-size:15px}.meter .mscore{margin-left:auto;font-family:var(--mono);font-size:13px;opacity:.85}
@@ -423,7 +423,7 @@
 :root{
   --bg:#080b11;--panel:#10141d;--panel2:#141925;--line:#222b3b;--line2:#2d384c;
   --ink:#eef1f7;--mut:#8691a6;--dim:#5b667b;
-  --gold:#d4b077;--gold2:#a8864a;
+  --gold:#38d6f5;--gold2:#1f7fd6;
   --up:#4ee0a2;--down:#ff7b8c;
   --r:16px;--shadow:0 1px 0 rgba(255,255,255,.045) inset,0 14px 34px -16px rgba(0,0,0,.75);
 }
@@ -433,14 +433,14 @@ body{background:var(--bg);text-rendering:optimizeLegibility;background-image:non
 /* 背景の光は固定の別層に（スクロールしても動かず、描画も軽い） */
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
-    radial-gradient(720px 420px at 88% -6%,rgba(212,176,119,.13),transparent 62%),
+    radial-gradient(720px 420px at 88% -6%,rgba(56,214,245,.13),transparent 62%),
     radial-gradient(620px 460px at -12% 8%,rgba(78,224,162,.075),transparent 58%),
     linear-gradient(180deg,#0a0e16 0%,#080b11 42%,#07090e 100%)}
-::selection{background:rgba(212,176,119,.3)}
+::selection{background:rgba(56,214,245,.3)}
 .sym,.price,.pnl,.chip,.tag,.clock,#clock,.meter .mscore,.dcnt-c b,.hrow .r,.pmeta,.entry .ev{font-variant-numeric:tabular-nums}
 button,.btn,.hbtn,.dettog,.qabtn,.vtb,.x{transition:transform .12s ease,background .18s ease,border-color .18s ease,opacity .18s ease}
 button:active,.btn:active,.hbtn:active,.dettog:active,.qabtn:active,.vtb:active{transform:scale(.97)}
-.inp:focus,select:focus,input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(212,176,119,.16)}
+.inp:focus,select:focus,input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(56,214,245,.16)}
 
 /* ── ヘッダー：1行のブランドと、整理されたステータス ── */
 header{position:relative;display:block;padding-bottom:14px;border-bottom:0;margin-bottom:16px}
@@ -459,8 +459,8 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
 #modesw{order:12;flex-basis:100%;display:grid!important;grid-template-columns:repeat(4,1fr);gap:6px!important;
   padding:4px;border-radius:13px;background:rgba(255,255,255,.035);border:1px solid var(--line)}
 #modesw .hbtn{border:0;border-radius:10px;padding:8px 4px;font-size:12px;color:var(--mut);background:transparent;text-align:center;white-space:nowrap}
-#modesw .hbtn[style*="background"]{background:linear-gradient(180deg,#e2c28a,#c49f62)!important;color:#1a1206!important;
-  box-shadow:0 4px 14px -4px rgba(212,176,119,.55);font-weight:700}
+#modesw .hbtn[style*="background"]{background:linear-gradient(180deg,#7ae6ff,#1fa6e8)!important;color:#03121d!important;
+  box-shadow:0 4px 14px -4px rgba(56,214,245,.55);font-weight:700}
 .badge{padding:4px 10px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(4px)}
 .badge.open{background:rgba(78,224,162,.10);box-shadow:0 0 14px -4px rgba(78,224,162,.45)}
 .pachi-toggle{padding:4px 10px!important;border-radius:999px!important;font-size:11px!important;margin:0!important;
@@ -468,14 +468,14 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
 
 /* ── セクション見出し ── */
 h2{margin:22px 0 11px;font-size:15.5px;letter-spacing:.07em}
-h2::before{width:3px;height:15px;border-radius:2px;background:linear-gradient(180deg,#e2c28a,#a8864a)}
+h2::before{width:3px;height:15px;border-radius:2px;background:linear-gradient(180deg,#7ae6ff,#1f7fd6)}
 h2:not(:has(.sp))::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
 
 /* ── 上部のバー・リスク・カウンター ── */
 #verdictbar{position:relative;padding:12px 14px 12px 16px;border-radius:14px;font-size:13px;gap:8px 14px;
   background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.015));border:1px solid var(--line);box-shadow:var(--shadow)}
-#verdictbar::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,#e2c28a,#a8864a)}
-#verdictbar.hot{background:linear-gradient(180deg,rgba(212,176,119,.16),rgba(212,176,119,.05))}
+#verdictbar::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,#7ae6ff,#1f7fd6)}
+#verdictbar.hot{background:linear-gradient(180deg,rgba(56,214,245,.16),rgba(56,214,245,.05))}
 #riskbar{padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.025)}
 .dcnt{border-radius:14px!important}
 
@@ -510,7 +510,7 @@ h2:not(:has(.sp))::after{content:"";flex:1;height:1px;background:linear-gradient
 .reasons{margin-top:10px}
 .rsibar{height:7px;border-radius:7px}
 .pnl{font-size:25px;letter-spacing:-.01em}
-.btn{border-radius:11px;padding:9px 15px;background:linear-gradient(180deg,#e2c28a,#c49f62);color:#1a1206;box-shadow:0 6px 16px -8px rgba(212,176,119,.6)}
+.btn{border-radius:11px;padding:9px 15px;background:linear-gradient(180deg,#7ae6ff,#1fa6e8);color:#03121d;box-shadow:0 6px 16px -8px rgba(56,214,245,.6)}
 .btn.ghost{background:transparent;color:var(--mut);box-shadow:none}
 .btn.up{background:linear-gradient(180deg,#68efb5,#3fcf91);box-shadow:0 6px 16px -8px rgba(78,224,162,.6)}
 .btn.down{background:linear-gradient(180deg,#ff95a2,#f06a7d);box-shadow:0 6px 16px -8px rgba(255,123,140,.6)}
@@ -522,8 +522,8 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 /* ── 右下のツールボタン ── */
 .fab{position:fixed!important;right:calc(14px + env(safe-area-inset-right))!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;
   display:inline-flex;align-items:center;gap:6px;padding:11px 17px!important;border-radius:999px!important;font-size:13px!important;letter-spacing:.04em;
-  background:linear-gradient(180deg,#e6c78f,#c49f62)!important;color:#1a1206!important;
-  box-shadow:0 10px 26px -8px rgba(212,176,119,.6),0 0 0 1px rgba(255,255,255,.16) inset!important;transition:transform .12s ease}
+  background:linear-gradient(180deg,#7ae6ff,#1fa6e8)!important;color:#03121d!important;
+  box-shadow:0 10px 26px -8px rgba(56,214,245,.6),0 0 0 1px rgba(255,255,255,.16) inset!important;transition:transform .12s ease}
 .fab:active{transform:scale(.96)}
 
 @media (min-width:620px){.brand{font-size:30px}.price{font-size:34px}}
@@ -533,7 +533,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .lq{display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:999px;font-size:10.5px;
   color:var(--mut);background:rgba(255,255,255,.035);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 .lq b{color:var(--ink);font-weight:600}
-.lq.lq-mid{color:var(--gold);border-color:rgba(212,176,119,.45)}
+.lq.lq-mid{color:var(--gold);border-color:rgba(56,214,245,.45)}
 .lq.lq-low{color:var(--down);border-color:rgba(255,123,140,.5);background:rgba(255,123,140,.08)}
 .lq.lq-low b{color:var(--down)}
 
@@ -554,11 +554,14 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good{border-color:rgba(78,224,162,.45);background:rgba(78,224,162,.06)}
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
+<link rel="stylesheet" href="theme.css?v=1">
+<script src="fxbg.js?v=1" defer></script>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div class="brand"><span class="bt">FX ナビゲーター</span><small>signal · take-profit</small></div>
+    <div class="fxhero" aria-hidden="true"></div>
     <div class="meta">
       <div id="clock">--:--:--</div>
       <div id="status" style="margin-top:4px"><span class="badge closed">— —</span></div>
@@ -2199,7 +2202,7 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   const conf=confluence(p,st);
   const meterExp=conf.det.join(' ');
   // 学習補正がかかっている時は「素点 → 学習後」を併記し、根拠（バケット名・n・勝率・95%CI）を展開表示
-  const _eg=conf.edge?`<div class="mdet" style="color:#cda86a">素点 ${conf.rawPct}% → 学習後 ${conf.pct}%（${conf.edgeWhy.join('・')}）${conf.edgeSrc?`<br><span style="color:#8893a4">根拠: ${conf.edgeSrc.label} n=${conf.edgeSrc.n} 勝率${conf.edgeSrc.wr}% (95%CI ${conf.edgeSrc.lo}〜${conf.edgeSrc.hi}%)</span>`:''}</div>`:'';
+  const _eg=conf.edge?`<div class="mdet" style="color:#38d6f5">素点 ${conf.rawPct}% → 学習後 ${conf.pct}%（${conf.edgeWhy.join('・')}）${conf.edgeSrc?`<br><span style="color:#8893a4">根拠: ${conf.edgeSrc.label} n=${conf.edgeSrc.n} 勝率${conf.edgeSrc.wr}% (95%CI ${conf.edgeSrc.lo}〜${conf.edgeSrc.hi}%)</span>`:''}</div>`:'';
   const meter=`<div class="meter ${conf.cls}" onclick="this.classList.toggle('open')"><b>🎯 ${conf.mark}</b><span class="mscore">${conf.got}/${conf.total}</span><div class="mdet">${conf.pct}%：${meterExp}</div>${_eg}</div>`;
   // 統計: コア一致数別TP勝率
   let coreStatBox='';
@@ -2461,7 +2464,7 @@ function posCard(p,i){const cls=p.pips==null?'':(p.pips>=0?'up':'down'),sideTxt=
     <div class="closebox hide" id="cb_${p.id}"><input class="inp" id="cp_${p.id}" inputmode="decimal" placeholder="実際の約定価格（買→売値/売→買値）"><button class="btn up sm" onclick="doClose('${p.id}')">確定</button></div></div>`;}
 function renderModeSw(){const m=S.mode||'scalp';const e=$('#modesw');if(!e)return;
   // 表示中(色付き)と運用中(●)を区別する。切替が表示だけであることを見て分かるように。
-  e.innerHTML=MODES.map(x=>`<button class="hbtn" onclick="setMode('${x}')" title="${x===MODEJSON?'運用中のモード':'表示のみ切り替わります'}" style="${x===m?'background:#cda86a;color:#1a1206;font-weight:700':''}">${MODE_LABEL[x]}${x===MODEJSON?' ●':''}</button>`).join('');}
+  e.innerHTML=MODES.map(x=>`<button class="hbtn" onclick="setMode('${x}')" title="${x===MODEJSON?'運用中のモード':'表示のみ切り替わります'}" style="${x===m?'background:#38d6f5;color:#03121d;font-weight:700':''}">${MODE_LABEL[x]}${x===MODEJSON?' ●':''}</button>`).join('');}
 function applyModeOverride(){try{const o=localStorage.getItem('fxnavi_mode');if(o&&MODES.includes(o))S.mode=o;}catch(e){}}
 /* スタイルボタンは【表示だけ】を切り替える。
    以前はここで mode.json も書き換えていたため、「他のモードがどうなっているか
@@ -2640,7 +2643,7 @@ function renderStale(){
   if(ws.length)msgs.push('🛠 サーバー側の記録: '+ws.slice(0,3).map(escHtml).join(' ／ ')
     +(S.degraded_at?`（${escHtml(S.degraded_at)}）`:''));
   el.innerHTML = msgs.length
-    ? `<div style="margin:0 0 10px;padding:9px 12px;border:1px solid var(--gold);border-radius:10px;background:rgba(205,168,106,.10);font-size:12.5px;color:var(--ink);line-height:1.7">${msgs.join('<br>')}</div>`
+    ? `<div style="margin:0 0 10px;padding:9px 12px;border:1px solid var(--gold);border-radius:10px;background:rgba(56,214,245,.10);font-size:12.5px;color:var(--ink);line-height:1.7">${msgs.join('<br>')}</div>`
     : '';
 }
 /* 参考モード（mode.json の sub）で出ている合図を、運用モードの画面に出す。
@@ -4155,7 +4158,7 @@ if('serviceWorker'in navigator){
 }
 </script>
 <script src="xmarket.js?v=1" defer></script>
-<a href="tools.html" class="fab" aria-label="ツール" style="position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:60;background:#cda86a;color:#1a1206;font-family:'Zen Kaku Gothic New',sans-serif;font-weight:700;font-size:13px;text-decoration:none;padding:11px 16px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.45)">🛠 ツール</a>
+<a href="tools.html" class="fab" aria-label="ツール" style="position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:60;background:#38d6f5;color:#03121d;font-family:'Zen Kaku Gothic New',sans-serif;font-weight:700;font-size:13px;text-decoration:none;padding:11px 16px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.45)">🛠 ツール</a>
 <script>
 window.__MACHINE_HTML=`<!DOCTYPE html>
 <html lang="ja">

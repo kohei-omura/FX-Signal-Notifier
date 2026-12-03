@@ -6544,7 +6544,43 @@ class ToolsPolishTest(unittest.TestCase):
         css = src[i:src.index("</style>", i)]
         for sel in ("a.back", ".sec::before", ".kpi", ".bgo", "body::before", "prefers-reduced-motion"):
             self.assertIn(sel, css)
-        self.assertIn("--gold:#d4b077", css, "ダッシュボードと色がずれている")
+        self.assertIn("--gold:#38d6f5", css, "ダッシュボードと色がずれている")
+
+
+class FuturisticThemeTest(unittest.TestCase):
+    """ネイビー×ネオンシアンのテーマ。両方の画面で、共通の theme.css と背景(fxbg.js)を最後に読み込むこと。"""
+
+    def _read(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_both_pages_load_theme_after_their_own_styles(self):
+        for name in ("index.html", "tools.html"):
+            src = self._read(name)
+            head = src[:src.index("<body")]
+            self.assertIn('href="theme.css', head, name)
+            self.assertIn('src="fxbg.js', head, name)
+            self.assertGreater(head.index('href="theme.css'), head.rindex("</style>"), name + ": theme.css が上書きされる位置にある")
+            self.assertEqual(src.count('class="fxhero'), 1, name + ": 世界地図を描く場所が無い")
+
+    def test_gold_is_gone_but_buy_sell_colors_stay(self):
+        css = self._read("theme.css")
+        self.assertIn("--gold:#38d6f5", css)
+        self.assertIn("--up:#4ee0a2", css, "買いの緑を変えている")
+        self.assertIn("--down:#ff7b8c", css, "売りの赤を変えている")
+        dash = self._read("index.html")
+        dash = dash[:dash.index("window.__MACHINE_HTML")]          # パチンコ演出は別の世界観なので対象外
+        for gold in ("#cda86a", "#d4b077", "212,176,119", "205,168,106"):
+            self.assertNotIn(gold, dash)
+            self.assertNotIn(gold, self._read("tools.html"))
+
+    def test_background_is_light(self):
+        js = self._read("fxbg.js")
+        self.assertNotIn("shadowBlur", js, "ぼかし影は毎フレームだと重い")
+        self.assertIn("prefers-reduced-motion", js)
+        self.assertIn("visibilitychange", js, "画面が隠れている間も動いている")
+        self.assertIn("IDLE_MS", js)
+        self.assertNotIn("__LAND__", js, "世界地図のデータが入っていない")
 
 
 

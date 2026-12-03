@@ -680,8 +680,8 @@ async function drawTradeChart(box,x,el){
       +'<text x="'+(W-R+3)+'" y="'+(+y+3)+'" font-size="8.5" fill="'+col+'" font-family="monospace">'+lab+' '+(+v).toFixed(3)+'</text>'; };
   if(entry!=null){ s+=hl(entry,'#e9edf3','建',true); if(tpP!=null) s+=hl(entry+d*tpP*0.01,'#4ade9b','TP'); if(slP!=null) s+=hl(entry-d*slP*0.01,'#ff7a8a','SL'); }
   var oi=near(o.getTime()), ci=near(c.getTime());
-  if(entry!=null){ var ey=Y(entry); s+='<text x="'+X(oi).toFixed(1)+'" y="'+(d>0?ey+11:ey-4).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#cda86a">'+(d>0?'▲':'▼')+'</text>'; }
-  if(x.exit!=null){ s+='<text x="'+X(ci).toFixed(1)+'" y="'+(Y(+x.exit)+3.5).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#cda86a">◆</text>'; }
+  if(entry!=null){ var ey=Y(entry); s+='<text x="'+X(oi).toFixed(1)+'" y="'+(d>0?ey+11:ey-4).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#38d6f5">'+(d>0?'▲':'▼')+'</text>'; }
+  if(x.exit!=null){ s+='<text x="'+X(ci).toFixed(1)+'" y="'+(Y(+x.exit)+3.5).toFixed(1)+'" font-size="10" text-anchor="middle" fill="#38d6f5">◆</text>'; }
   var lab=function(ms){ var j=new Date(ms+9*3600e3); return (j.getUTCMonth()+1)+'/'+j.getUTCDate()+' '+('0'+j.getUTCHours()).slice(-2)+':'+('0'+j.getUTCMinutes()).slice(-2); };
   s+='<text x="'+L+'" y="'+(H-3)+'" font-size="8.5" fill="#8893a4" font-family="monospace">'+lab(b[0][0])+'</text>';
   s+='<text x="'+(W-R)+'" y="'+(H-3)+'" font-size="8.5" text-anchor="end" fill="#8893a4" font-family="monospace">'+lab(b[b.length-1][0])+'</text>';

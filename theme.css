@@ -1,0 +1,73 @@
+/* ══════════ FX Navi テーマ「ネイビー×ネオンシアン」（見た目だけ） ══════════
+   index.html / tools.html の両方で、各ページの<style>の後に読み込む（上書きのため最後に置く）。
+   背景の世界地図・通貨ネットワーク・ローソク足・波形は fxbg.js がキャンバスに描く。
+   買い=緑・売り=赤 の意味の色は変えない。 */
+:root{
+  --bg:#050913;--panel:#0b1324;--panel2:#08101e;--card:#0b1324;--card2:#08101e;
+  --line:#172843;--line2:#22395c;
+  --ink:#e8f2ff;--mut:#8b9dbb;--dim:#5b6d8c;
+  --gold:#38d6f5;--gold2:#1f7fd6;
+  --cyan:#38d6f5;--cyan2:#7ae6ff;--blue:#3d7bff;
+  --up:#4ee0a2;--down:#ff7b8c;
+  --glass:rgba(10,18,34,.86);--glass2:rgba(7,13,26,.9);
+  --shadow:0 1px 0 rgba(122,230,255,.07) inset,0 0 0 1px rgba(56,214,245,.03) inset,0 18px 40px -18px rgba(0,0,0,.85);
+}
+html{background:#050913}
+body{background:transparent!important;background-image:none!important}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background:radial-gradient(900px 520px at 80% -10%,rgba(30,110,200,.22),transparent 65%),
+             radial-gradient(700px 600px at -10% 100%,rgba(40,60,200,.18),transparent 60%),
+             linear-gradient(180deg,#071023 0%,#050913 45%,#04070f 100%)!important}
+::selection{background:rgba(56,214,245,.28)}
+
+/* ── 上部のヒーロー（世界地図・通貨ネットワーク・ローソク足は fxbg.js がここに描く） ── */
+.fxhero{position:relative;height:clamp(160px,44vw,260px);margin:10px 0 6px;pointer-events:none;
+  -webkit-mask-image:none}
+.fxhero-s{height:clamp(130px,36vw,210px);margin:2px 0 14px}
+.fxhero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(56,214,245,.35),transparent)}
+
+/* ── カード：半透明のガラス。背景が透けて見える（ぼかしは重いので使わない） ── */
+.card,.panel{
+  background:linear-gradient(180deg,rgba(122,230,255,.045),rgba(122,230,255,0) 40%),linear-gradient(180deg,var(--glass),var(--glass2))!important;
+  border:1px solid rgba(56,214,245,.13)!important;box-shadow:var(--shadow)}
+.card[data-sig=buy]{background:linear-gradient(180deg,rgba(78,224,162,.08),rgba(78,224,162,0) 34%),linear-gradient(180deg,var(--glass),var(--glass2))!important;
+  border-color:rgba(78,224,162,.30)!important}
+.card[data-sig=sell]{background:linear-gradient(180deg,rgba(255,123,140,.08),rgba(255,123,140,0) 34%),linear-gradient(180deg,var(--glass),var(--glass2))!important;
+  border-color:rgba(255,123,140,.30)!important}
+.card::after{content:"";position:absolute;left:14px;right:14px;top:-1px;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(122,230,255,.45),transparent);opacity:.7}
+.card{position:relative}
+
+/* ── 見出し・ブランド ── */
+.brand .bt,h1{background:linear-gradient(180deg,#ffffff 0%,#c9f3ff 50%,#5fd8f7 100%)!important;
+  -webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;
+  filter:drop-shadow(0 0 14px rgba(56,214,245,.35))}
+.brand small,.sub{color:var(--cyan)!important;text-shadow:0 0 10px rgba(56,214,245,.55)}
+#clock{color:#d9f6ff!important;text-shadow:0 0 12px rgba(56,214,245,.6)}
+header::after,.sub::after{background:linear-gradient(90deg,var(--cyan),rgba(61,123,255,.5) 30%,transparent)!important;
+  box-shadow:0 0 10px rgba(56,214,245,.5)}
+h2::before,.sec::before,#verdictbar::before{background:linear-gradient(180deg,#7ae6ff,#1f7fd6)!important;box-shadow:0 0 10px rgba(56,214,245,.7)}
+h2,.sec{text-shadow:0 0 18px rgba(56,214,245,.18)}
+
+/* ── バー・チップ・入力 ── */
+#verdictbar,#riskbar,#todaybar,#syncbar,.hist,.entry,.h5box,.dettog,.chip,.tag,.lq,#modesw{
+  background-color:rgba(9,17,32,.72)!important;border-color:rgba(56,214,245,.12)!important}
+#verdictbar,#todaybar,#syncbar{background-image:linear-gradient(180deg,rgba(122,230,255,.05),rgba(122,230,255,.01))!important}
+#modesw .hbtn[style*="background"],.vtb.on,.bgo,.btn:not(.ghost):not(.up):not(.down){
+  background:linear-gradient(180deg,#8cecff,#22b4ec)!important;color:#03121d!important;border-color:transparent!important;
+  box-shadow:0 0 0 1px rgba(255,255,255,.25) inset,0 6px 20px -6px rgba(56,214,245,.75)!important}
+input,select,textarea,.inp{background:rgba(5,11,23,.85)!important;border-color:rgba(56,214,245,.18)!important}
+input:focus,select:focus,textarea:focus,.inp:focus{border-color:var(--cyan)!important;box-shadow:0 0 0 3px rgba(56,214,245,.18),0 0 16px -4px rgba(56,214,245,.6)!important}
+.badge.open{box-shadow:0 0 16px -3px rgba(78,224,162,.55)}
+.price{text-shadow:0 0 22px rgba(56,214,245,.18)}
+.toast{background:rgba(8,16,32,.94)!important;border:1px solid rgba(56,214,245,.25)}
+
+/* ── 右下のツールボタン・戻るボタン ── */
+.fab{background:linear-gradient(180deg,#8cecff,#22b4ec)!important;color:#03121d!important;
+  box-shadow:0 0 0 1px rgba(255,255,255,.3) inset,0 10px 28px -8px rgba(56,214,245,.8),0 0 24px -6px rgba(56,214,245,.6)!important}
+a.back{background:rgba(9,17,32,.72)!important;border-color:rgba(56,214,245,.2)!important}
+
+/* 文字が背景に負けないように */
+.note,.reasons,.mut{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.card::after{display:none}}
