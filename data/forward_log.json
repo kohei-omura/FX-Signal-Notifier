@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-03T12:44:21.984Z",
+  "updated": "2026-12-03T13:01:00.246Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8226,14 +8226,26 @@
       "sl": 208.2,
       "b": 1.5970873786407764,
       "ts": 1796291959182,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 54,
       "pct": 54,
       "edgeAdj": 0,
       "mark": "hold",
       "src": "sub",
-      "subFilter": "adx40"
+      "subFilter": "adx40",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796293800000,
+      "bars": 2,
+      "heldMin": 30,
+      "exit": 208.2,
+      "policies": {
+        "tp_sl": -1.0534,
+        "advice": -1.0534,
+        "advice_watch": -1.0534
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "AUD_JPY",
@@ -8252,6 +8264,26 @@
       "pct": 63,
       "edgeAdj": 0,
       "mark": "hold",
+      "src": "sub",
+      "subFilter": "all"
+    },
+    {
+      "sym": "USD_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 160.268,
+      "fill": 160.268,
+      "sp": 0.005,
+      "tp": 159.623,
+      "sl": 160.626,
+      "b": 1.8016759776536315,
+      "ts": 1796302850244,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 29,
+      "pct": 30,
+      "edgeAdj": 1,
+      "mark": "no",
       "src": "sub",
       "subFilter": "all"
     }
