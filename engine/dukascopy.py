@@ -94,10 +94,12 @@ def _retry_after(r):
         return None
 
 
-def missing_jobs(years=5, symbols=None, end=None):
-    end = end or (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1))
-    start = end - datetime.timedelta(days=int(365.25 * years) + 7)
-    recent = end - datetime.timedelta(days=REFETCH_DAYS)
+def missing_jobs(years=5, symbols=None, end=None, start=None):
+    yesterday = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)
+    end = end or yesterday
+    start = start or (end - datetime.timedelta(days=int(365.25 * years) + 7))
+    # 取り直すのは「まだ途中かもしれない直近」だけ。過去の期間を取る時は取り直さない
+    recent = end - datetime.timedelta(days=REFETCH_DAYS) if end >= yesterday - datetime.timedelta(days=REFETCH_DAYS) else end + datetime.timedelta(days=1)
     jobs = []
     for sym in (symbols or SYMBOLS):
         d = start
@@ -109,12 +111,13 @@ def missing_jobs(years=5, symbols=None, end=None):
     return jobs, start, end
 
 
-def fetch(years=5, workers=2, symbols=None, end=None, session=None, budget_min=None, sleep=time.sleep, gate=None):
+def fetch(years=5, workers=2, symbols=None, end=None, session=None, budget_min=None, sleep=time.sleep, gate=None,
+          start=None):
     """足りない日だけ取る。戻り値: (取った数, 失敗した数, 残り数)
     budget_min を過ぎたら新しく取り始めず、取れたぶんで終える（次の回で続きから取る）。"""
     import requests
     s = session or requests.Session()
-    jobs, start, end = missing_jobs(years, symbols, end)
+    jobs, start, end = missing_jobs(years, symbols, end, start)
     print(f"[dukascopy] 取得 {len(jobs)} 日ぶん（{start}〜{end}）", flush=True)
     lock = threading.Lock(); stat = collections.Counter(); gate = gate or _Gate()
     deadline = time.monotonic() + budget_min * 60 if budget_min else None
@@ -246,7 +249,11 @@ def install(F, source=None):
 if __name__ == "__main__":
     yrs = float(os.environ.get("DUKAS_YEARS", "5"))
     budget = float(os.environ.get("DUKAS_BUDGET_MIN", "0")) or None
-    ok, fail, left = fetch(years=yrs, workers=int(os.environ.get("DUKAS_WORKERS", "2")), budget_min=budget)
+    # 過去の期間だけを取る時: DUKAS_FROM / DUKAS_TO（YYYY-MM-DD）、DUKAS_SYMBOLS（例 USD_JPY,EUR_JPY）
+    _d = lambda k: datetime.date.fromisoformat(os.environ[k]) if os.environ.get(k) else None
+    syms = [x.strip() for x in os.environ.get("DUKAS_SYMBOLS", "").split(",") if x.strip()] or None
+    ok, fail, left = fetch(years=yrs, workers=int(os.environ.get("DUKAS_WORKERS", "2")), budget_min=budget,
+                           symbols=syms, start=_d("DUKAS_FROM"), end=_d("DUKAS_TO"))
     # 次の回で取り直す数（時間切れ＋失敗）。Actions はこれを見て「続きを取る」か「検証へ進む」かを決める
     rest = left + fail
     out = os.environ.get("GITHUB_OUTPUT")

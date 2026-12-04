@@ -1,0 +1,139 @@
+name: Backtest old 10 years (pre-registered)
+
+# まだ使っていない過去の10年（2011-11-28〜2021-11-27）で、今のアプリと同じルールを確かめる（手動で1回）。
+# 判定の決まりは engine/backtest.py の OLD_* と judge_old（2026-12-04 に結果を見る前にコミット）。
+#   1) fetch   : その10年の1分足を取り、5年検証と同じキャッシュに足す（429で止められたら自分をもう一度起動）
+#   2) compute : モード×通貨の12マスを並列で検証
+#   3) merge   : 事前登録の決まりで判定し、backtest.json の "oldtest" に書いてコミット
+
+on:
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: '続きを取る回数（自動で増える。手で触らない）'
+        type: string
+        default: '0'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: backtest-5y        # 5年検証とキャッシュを取り合わないよう、同じ列に並ぶ
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      remaining: ${{ steps.get.outputs.remaining }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+      - name: Fetch Dukascopy 1-minute candles for 2011-11 .. 2021-11 (missing days only)
+        id: get
+        env:
+          DUKAS_FROM: "2011-11-28"
+          DUKAS_TO: "2021-11-27"
+          DUKAS_WORKERS: "2"
+          DUKAS_BUDGET_MIN: "310"
+        run: python engine/dukascopy.py
+      - if: always()
+        run: mkdir -p .dukas && du -sh .dukas && find .dukas -name '*.bi5' | wc -l
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Not finished → start the next run to continue
+        if: always() && steps.get.outputs.remaining != '' && fromJson(steps.get.outputs.remaining) > 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ inputs.chain || '0' }}
+        run: |
+          if [ "$CHAIN" -ge 20 ]; then echo "続きの起動は20回まで。止めます"; exit 0; fi
+          gh workflow run backtest-old.yml --ref "${GITHUB_REF_NAME}" -f chain="$((CHAIN + 1))"
+          echo "残り ${{ steps.get.outputs.remaining }} 日ぶん → 続きを起動しました（${CHAIN}→$((CHAIN + 1))）"
+
+  compute:
+    needs: fetch
+    if: needs.fetch.outputs.remaining != '' && fromJson(needs.fetch.outputs.remaining) <= 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [mtf, swing, day]
+        sym: [USD_JPY, EUR_JPY, GBP_JPY, AUD_JPY]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - name: Run old-period backtest (${{ matrix.mode }} / ${{ matrix.sym }})
+        env:
+          BACKTEST_MODES: old
+          OLD_MODE: ${{ matrix.mode }}
+          OLD_SYMBOLS: ${{ matrix.sym }}
+          OLD_OUT: old_${{ matrix.mode }}_${{ matrix.sym }}.json
+        run: python engine/backtest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old-${{ matrix.mode }}-${{ matrix.sym }}
+          path: old_${{ matrix.mode }}_${{ matrix.sym }}.json
+          retention-days: 14
+
+  merge:
+    needs: compute
+    if: always() && needs.compute.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: old-*
+          path: parts
+          merge-multiple: true
+      - name: Judge with the pre-registered rule, write backtest.json and push
+        run: |
+          ls parts || true
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/backtest.py merge-old parts/*.json
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: old 10-year validation (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0

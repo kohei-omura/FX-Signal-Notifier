@@ -728,9 +728,17 @@ def get_ohlc_hist(symbol, days, cap):
     return get_ohlc_hist_timed(symbol, days, cap)[1]
 
 
+# 検証の終わりの日。None なら今日。過去の期間（まだ使っていない年）で同じルールを試す時だけ入れる
+STATS_END = None
+
+
+def _stats_today():
+    return STATS_END or datetime.datetime.now(JST).date()
+
+
 def get_ohlc_hist_timed(symbol, days, cap):
     """(時刻リスト, 足リスト) を返す。上位足との突き合わせに時刻が要る。"""
-    today = datetime.datetime.now(JST).date()
+    today = _stats_today()
     rows = {}
     for back in range(0, days+2):
         d = today - datetime.timedelta(days=back)
@@ -745,7 +753,7 @@ def get_ohlc_hist_timed(symbol, days, cap):
 
 def _htf_window_closes(symbol, interval, days):
     """バックテスト期間ぶんの上位足終値。klines_day のキャッシュを共有する。"""
-    today = datetime.datetime.now(JST).date()
+    today = _stats_today()
     if interval in ("4hour", "8hour", "12hour", "1day"):
         # 年単位で返る足。検証期間の最初の年まで遡る（1年なら今年と去年、3年なら4年ぶん）
         first = (today - datetime.timedelta(days=days + 2)).year

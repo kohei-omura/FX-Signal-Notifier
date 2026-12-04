@@ -6547,6 +6547,87 @@ class ToolsPolishTest(unittest.TestCase):
         self.assertIn("--gold:#38d6f5", css, "ダッシュボードと色がずれている")
 
 
+class OldPeriodTest(unittest.TestCase):
+    """まだ使っていない過去の10年で確かめる検証（事前登録の判定・過去の期間の取得・未来を見ないこと）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "engine"))
+        import backtest as B, dukascopy as D
+        cls.B, cls.D = B, D
+
+    @staticmethod
+    def _sm(n, avg, sd, h1, h2):
+        se = sd / n ** 0.5
+        a = {"n": n, "avg_r": avg, "sd": sd, "ci_lo": round(avg - 1.96 * se, 3), "ci_hi": round(avg + 1.96 * se, 3)}
+        from backtest import long_verdict
+        out = {"all": a, "first_half": {"avg_r": h1}, "second_half": {"avg_r": h2}, "by_side": {}, "by_year": {}}
+        out["verdict"] = long_verdict(a, out["first_half"], out["second_half"])
+        return out
+
+    def _hist5(self, recent):
+        return {m: {"symbols": {s: {"advice": {"all": {"n": 1000, "avg_r": v, "sd": 1.2}}}
+                                for s, v in syms.items()}} for m, syms in recent.items()}
+
+    def test_primary_needs_ci_above_zero_and_both_halves(self):
+        J = self.B.judge_old
+        good = {"swing": {"USD_JPY": self._sm(2000, 0.09, 1.2, 0.08, 0.10)}}
+        self.assertTrue(J(good, {})["primary"]["confirmed"])
+        half = {"swing": {"USD_JPY": self._sm(2000, 0.09, 1.2, 0.20, -0.02)}}
+        self.assertFalse(J(half, {})["primary"]["confirmed"], "後半がマイナスでも確定にしている")
+        weak = {"swing": {"USD_JPY": self._sm(2000, 0.03, 1.2, 0.03, 0.03)}}
+        self.assertFalse(J(weak, {})["primary"]["confirmed"], "95%区間が0をまたいでいるのに確定にしている")
+
+    def test_secondary_uses_holm_and_needs_recent_plus(self):
+        J = self.B.judge_old
+        cells = {"day": {"USD_JPY": self._sm(8000, 0.06, 1.2, 0.05, 0.07),       # 強い（z≈4.5）
+                         "EUR_JPY": self._sm(2000, 0.055, 1.2, 0.05, 0.06)},      # 単独なら p≈0.02、12回ぶんでは届かない
+                "mtf": {"GBP_JPY": self._sm(8000, 0.06, 1.2, 0.05, 0.07)}}        # 強いが直近5年はマイナス
+        for m in ("day", "mtf", "swing"):
+            for s in ("AUD_JPY", "USD_JPY"):
+                cells.setdefault(m, {}).setdefault(s, self._sm(2000, 0.0, 1.2, 0.0, 0.0))
+        r = J(cells, self._hist5({"day": {"USD_JPY": 0.02, "EUR_JPY": 0.02}, "mtf": {"GBP_JPY": -0.01}}))
+        self.assertEqual(r["confirmed"], ["day/USD_JPY"])
+        self.assertLess(r["cells"]["day/EUR_JPY"]["p"], 0.05)
+        self.assertGreater(r["cells"]["day/EUR_JPY"]["p_holm"], 0.05, "試した数のぶん厳しくしていない")
+        self.assertFalse(r["cells"]["mtf/GBP_JPY"]["confirmed"], "直近5年がマイナスでも確定にしている")
+        self.assertEqual(r["tests"], len(r["cells"]))
+
+    def test_holm_is_monotone(self):
+        h = self.B._holm({"a": 0.01, "b": 0.04, "c": 0.03})
+        self.assertAlmostEqual(h["a"], 0.03); self.assertAlmostEqual(h["c"], 0.06); self.assertAlmostEqual(h["b"], 0.06)
+
+    def test_pool_two_periods(self):
+        p = self.B._pool({"n": 100, "avg_r": 0.1, "sd": 1.0}, {"n": 100, "avg_r": 0.1, "sd": 1.0})
+        self.assertAlmostEqual(p["avg_r"], 0.1); self.assertEqual(p["n"], 200)
+
+    def test_preregistered_period_is_before_the_5_year_window(self):
+        self.assertLess(self.B.OLD_TO, datetime.date(2021, 11, 29))
+        self.assertGreaterEqual((self.B.OLD_TO - self.B.OLD_FROM).days, 3650)
+
+    def test_fetching_a_past_range_does_not_refetch(self):
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        jobs, a, b = self.D.missing_jobs(symbols=["USD_JPY"], start=datetime.date(2012, 1, 2), end=datetime.date(2012, 1, 8))
+        self.assertEqual((a, b), (datetime.date(2012, 1, 2), datetime.date(2012, 1, 8)))
+        days = sorted(d for _, d in jobs)
+        self.assertEqual(days[0], datetime.date(2012, 1, 2)); self.assertEqual(days[-1], datetime.date(2012, 1, 8))
+        self.assertNotIn(datetime.date(2012, 1, 7), days, "土曜（休場）まで取りに行っている")
+
+    def test_stats_end_moves_the_window_and_sees_no_future(self):
+        asked = []
+        saved = F.klines_day
+        self.addCleanup(setattr, F, "klines_day", saved)
+        self.addCleanup(setattr, F, "STATS_END", None)
+        F.klines_day = lambda sym, d, interval=None: (asked.append(d), {})[1]
+        F.STATS_END = datetime.date(2015, 6, 30)
+        F.get_ohlc_hist_timed("USD_JPY", 10, 10 ** 8)
+        self.assertEqual(max(asked), "20150630")
+        self.assertTrue(all(d <= "20150630" for d in asked), "終わりの日より後の足を取りに行っている")
+        asked.clear(); F.STATS_END = None
+        F.get_ohlc_hist_timed("USD_JPY", 2, 10 ** 8)
+        self.assertEqual(max(asked), datetime.datetime.now(F.JST).strftime("%Y%m%d"))
+
+
 class MoveCodeTest(unittest.TestCase):
     """アプリの入れ直し用の引き継ぎコード。fxnavi_ の全項目（トークン・通知キー・記録）を丸ごと運び、他は運ばない。"""
 
@@ -7249,6 +7330,32 @@ class DukascopyTest(unittest.TestCase):
         self.assertIsNone(F.TRADE_SINK)
         n = {k: (v or {}).get("n") for k, v in r["variants"].items()}
         self.assertEqual(len(set(n.values())), 1, "同じ入り方で比べていない（件数が違う）")
+
+    def test_old_period_runner_sees_no_future(self):
+        """過去の期間で回す時（STATS_END）、取引はすべて終わりの日まで。1マスだけ回して判定まで通す。"""
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self._write_days(root, days=60)
+        saved = (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, dict(F.STATS_DAYS), dict(F.STATS_MAX_BARS),
+                 self.B.HIST_DAYS)
+        def restore():
+            (F.klines_day, F.MODE, F.P, F.TECH_W, F.FUND_W, sd, sm, self.B.HIST_DAYS) = saved
+            F.STATS_DAYS.clear(); F.STATS_DAYS.update(sd); F.STATS_MAX_BARS.clear(); F.STATS_MAX_BARS.update(sm)
+            F._KLINE_DAY_CACHE.clear(); F.STATS_END = None
+            for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
+                c.clear()
+        self.addCleanup(restore)
+        end = datetime.datetime.now(F.JST).date() - datetime.timedelta(days=15)
+        self.B.HIST_DAYS = 40
+        src = self.D.install(F, self.D.Source(root))
+        F.STATS_END = end
+        keep = []
+        r = self.B.run_hist("day", src, symbols=["USD_JPY"], keep=keep)
+        self.assertTrue(keep, "取引が1件も出ない")
+        last = datetime.datetime.combine(end + datetime.timedelta(days=1), datetime.time(), F.JST).timestamp() * 1000
+        self.assertTrue(all(x[1] < last for x in keep), "終わりの日より後の取引が混ざっている")
+        self.assertEqual(list(r["symbols"]), ["USD_JPY"])
+        res = self.B.judge_old({"day": {"USD_JPY": r["symbols"]["USD_JPY"]["advice"]}}, {})
+        self.assertIn("day/USD_JPY", res["cells"])
 
     def test_limit_entry_runner_end_to_end(self):
         root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)

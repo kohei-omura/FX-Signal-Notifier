@@ -454,8 +454,9 @@ def summarize_trades(trades, policy="advice"):
     return out
 
 
-def run_hist(mode, source=None):
-    """mode を5年ぶんで集計する。足はデューカスコピー（install済みであること）。"""
+def run_hist(mode, source=None, symbols=None, keep=None):
+    """mode を5年ぶんで集計する。足はデューカスコピー（install済みであること）。
+       symbols で通貨を絞る。keep にリストを渡すと、取引を (通貨, 時刻ms, 売買, {方針: R}, コスト) で足す。"""
     F.MODE = mode
     F.P = F.PARAMS[mode]
     F.TECH_W, F.FUND_W = (0.45, 0.55) if mode == "swing" else (0.85, 0.15)
@@ -464,7 +465,7 @@ def run_hist(mode, source=None):
     for c in (F._OHLC_CACHE, F._MTF_CACHE, F._SCORE_CACHE, F._SERIES_CACHE):
         c.clear()
     per_sym, every = {}, []
-    for sym in F.SYMBOLS:
+    for sym in (symbols or F.SYMBOLS):
         t0 = time.time()
         F.TRADE_SINK = []
         try:
@@ -476,6 +477,8 @@ def run_hist(mode, source=None):
         finally:
             F.TRADE_SINK = None
         every.extend(trades)
+        if keep is not None:
+            keep.extend((sym, t, side, {p: rs[p] for p in HIST_POLICIES if p in rs}, c) for t, side, rs, c in trades)
         per_sym[sym] = {p: summarize_trades(trades, p) for p in HIST_POLICIES}
         a = (per_sym[sym].get("advice") or {}).get("all") or {}
         print(f"[5年] {mode}/{sym} {len(trades)}件 平均{a.get('avg_r', 0):+.3f}R "
@@ -1056,7 +1059,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday"):   # 手動で回す5年検証
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
@@ -1365,6 +1368,146 @@ def main():
     print(f"[OK] {OUT} に保存")
 
 
+# ===== まだ使っていない過去の10年で確かめる（事前登録つき） =====
+# 2026-12-04 に、結果を見る前に決めてコミットした。後から変えない。
+#   期間: 2011-11-28〜2021-11-27（5年検証 2021-11-29〜 より前。手法づくりにも検証にも一度も使っていない）
+#   ルール: 今のアプリと同じ（パラメータ・上位足の条件・コスト＝GMOの公表スプレッド往復）。降り方は advice
+#   主仮説（1つだけ）: スイング × USD/JPY は勝てる
+#       → 10年で「95%区間の下限 > 0 かつ 前半・後半とも平均 > 0」なら【勝ち確定】
+#   副（探索）: 上位足・スイング・デイ × 4通貨 の12マス。1つずつ片側の p 値を出し、Holm法で12回ぶん厳しくして
+#       p < 0.05、かつ 直近5年（hist5）でも平均 > 0 なら【勝ち確定（2つの別の期間で確認）】
+#   スキャルは対象外（5年で負け確定・50万件。10年ぶんは計算が重すぎる）
+OLD_FROM, OLD_TO = datetime.date(2011, 11, 28), datetime.date(2021, 11, 27)
+OLD_MODES = ("mtf", "swing", "day")
+OLD_PRIMARY = ("swing", "USD_JPY")
+OLD_ALPHA = 0.05
+
+
+def _p_one_sided(s):
+    """平均 > 0 の片側 p 値（正規近似）。"""
+    import math
+    try:
+        se = s["sd"] / math.sqrt(s["n"])
+        z = s["avg_r"] / se if se else 0.0
+    except (KeyError, TypeError, ZeroDivisionError):
+        return None
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def _holm(ps):
+    """{名前: p} → {名前: Holm法で補正した p}（単調にそろえる）。"""
+    items = sorted((p, k) for k, p in ps.items() if p is not None)
+    m, out, run = len(items), {}, 0.0
+    for i, (p, k) in enumerate(items):
+        run = max(run, min(1.0, (m - i) * p))
+        out[k] = run
+    return out
+
+
+def _pool(a, b):
+    """2つの期間の要約（n, avg_r, sd）をまとめた平均と95%区間。"""
+    import math
+    try:
+        n1, m1, s1, n2, m2, s2 = a["n"], a["avg_r"], a["sd"], b["n"], b["avg_r"], b["sd"]
+    except (KeyError, TypeError):
+        return None
+    n = n1 + n2
+    if n < 3:
+        return None
+    m = (n1 * m1 + n2 * m2) / n
+    var = ((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2 + n1 * n2 / n * (m1 - m2) ** 2) / (n - 1)
+    se = math.sqrt(var / n)
+    return {"n": n, "avg_r": round(m, 3), "ci_lo": round(m - 1.96 * se, 3), "ci_hi": round(m + 1.96 * se, 3)}
+
+
+def judge_old(cells, hist5):
+    """cells = {モード: {通貨: 10年の summarize_trades(advice)}}、hist5 = backtest.json の hist5。
+       事前登録の決まりで判定した結果を返す（数字を見て決まりを変えないこと）。"""
+    rows, ps = {}, {}
+    for m, syms in cells.items():
+        for sym, sm in (syms or {}).items():
+            if not sm or not sm.get("all"):
+                continue
+            a = sm["all"]
+            recent = ((((hist5 or {}).get(m) or {}).get("symbols") or {}).get(sym) or {}).get("advice") or {}
+            ra = recent.get("all") or {}
+            k = f"{m}/{sym}"
+            ps[k] = _p_one_sided(a)
+            rows[k] = {"mode": m, "sym": sym, "n": a.get("n"), "avg_r": a.get("avg_r"), "ci_lo": a.get("ci_lo"),
+                       "ci_hi": a.get("ci_hi"), "h1": (sm.get("first_half") or {}).get("avg_r"),
+                       "h2": (sm.get("second_half") or {}).get("avg_r"), "verdict": sm.get("verdict"),
+                       "p": None if ps[k] is None else round(ps[k], 5),
+                       "recent_avg_r": ra.get("avg_r"), "recent_n": ra.get("n"),
+                       "pooled": _pool(a, ra) if ra else None,
+                       "by_side": {sd: {f: (v or {}).get(f) for f in ("n", "avg_r", "ci_lo")}
+                                   for sd, v in (sm.get("by_side") or {}).items()},
+                       "by_year": {y: {f: (v or {}).get(f) for f in ("n", "avg_r")}
+                                   for y, v in (sm.get("by_year") or {}).items()}}
+    holm = _holm(ps)
+    wins = []
+    for k, r in rows.items():
+        r["p_holm"] = None if k not in holm else round(holm[k], 5)
+        r["confirmed"] = bool(r["p_holm"] is not None and r["p_holm"] < OLD_ALPHA
+                              and (r["recent_avg_r"] or 0) > 0)
+        if r["confirmed"]:
+            wins.append(k)
+    pk = f"{OLD_PRIMARY[0]}/{OLD_PRIMARY[1]}"
+    pr = rows.get(pk)
+    primary = {"key": pk, "found": pr is not None,
+               "confirmed": bool(pr and pr["verdict"] == "good"),
+               "row": pr}
+    return {"period": [OLD_FROM.isoformat(), OLD_TO.isoformat()],
+            "rule": "事前登録（2026-12-04）: 主仮説=スイング×USD/JPY が10年で95%区間の下限>0・前半後半とも>0。"
+                    "副=12マスをHolm法で補正して p<0.05 かつ 直近5年も平均>0",
+            "primary": primary, "confirmed": wins, "cells": rows, "tests": len(ps)}
+
+
+def main_old():
+    """BACKTEST_MODES=old OLD_MODE=swing OLD_SYMBOLS=USD_JPY で1マスずつ回す（並列ジョブ）。結果は OLD_OUT へ。"""
+    import dukascopy as D
+    global HIST_DAYS
+    mode = os.environ.get("OLD_MODE", "swing")
+    syms = [x.strip() for x in os.environ.get("OLD_SYMBOLS", "USD_JPY").split(",") if x.strip()]
+    HIST_DAYS = (OLD_TO - OLD_FROM).days
+    src = D.install(F)
+    F.STATS_END = OLD_TO
+    keep = []
+    try:
+        res = run_hist(mode, src, symbols=syms, keep=keep)
+    finally:
+        F.STATS_END = None
+    out = {"mode": mode, "symbols": {s: ((res or {}).get("symbols") or {}).get(s) for s in syms},
+           "days_covered": (res or {}).get("days_covered"), "n_trades": len(keep)}
+    path = os.environ.get("OLD_OUT") or f"old_{mode}_{'_'.join(syms)}.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存（{len(keep)}件）")
+
+
+def merge_old(paths, target=None):
+    """各マスの結果を集めて、事前登録の決まりで判定し、backtest.json の "oldtest" に書く。"""
+    target = target or OUT
+    with open(target, encoding="utf-8") as f:
+        bt = json.load(f)
+    cells, covered = {}, {}
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            part = json.load(f)
+        for sym, v in (part.get("symbols") or {}).items():
+            if v and v.get("advice"):
+                cells.setdefault(part["mode"], {})[sym] = v["advice"]
+        covered.update({k: v for k, v in (part.get("days_covered") or {}).items() if v})
+    res = judge_old(cells, bt.get("hist5"))
+    res["days_covered"] = covered
+    res["generated_at"] = datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST")
+    bt["oldtest"] = res
+    F.write_json(target, bt)
+    pr = res["primary"]["row"] or {}
+    print(f"[OK] oldtest: 主仮説 {res['primary']['key']} → {'勝ち確定' if res['primary']['confirmed'] else '確定せず'} "
+          f"（平均{pr.get('avg_r')}R [{pr.get('ci_lo')}〜{pr.get('ci_hi')}] 前半{pr.get('h1')} 後半{pr.get('h2')}）"
+          f" / 副で確定: {res['confirmed'] or 'なし'}")
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "merge-hist":
         merge_hist(sys.argv[2:])
@@ -1380,6 +1523,10 @@ if __name__ == "__main__":
         main_intervention()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "monthday":
         main_monthday()
+    elif len(sys.argv) > 2 and sys.argv[1] == "merge-old":
+        merge_old(sys.argv[2:])
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "old":
+        main_old()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "hist5":
         main_hist()
     else:
