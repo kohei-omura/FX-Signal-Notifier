@@ -575,6 +575,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
     </div>
   </header>
 
+  <div id="movebar"></div>
   <div id="offlinebar"></div>
   <div id="verdictbar" onclick="onVerdictTap(event)"><span class="vseg">読み込み中…</span></div>
 
@@ -670,6 +671,15 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       📌 ペアカードを固定順に戻す（🟢→🟡→🔴の自動ソートを止める・既定OFF）</label></div>
     <button class="btn" onclick="saveSet()">保存</button>
     <div class="note">トークンはこの端末内（ブラウザ）にのみ保存され、リポジトリには書き込まれません。必ず「このリポジトリのみ・Contents権限のみ」のfine-grainedトークンを使ってください。</div>
+    <h3 style="margin-top:16px">📲 アプリの入れ直し（引き継ぎ）</h3>
+    <div class="er" style="opacity:.85;line-height:1.75;margin-bottom:8px">
+      アイコンを新しくする時などにホーム画面へ追加し直しても、トークン・通知キー・記録・設定をそのまま運べます。<br>
+      ① ここで「コピー」 → ② Safariで開いて「ホーム画面に追加」 → ③ 新しいアプリで「貼り付け」 → ④ うまくいったら古いアプリを削除<br>
+      コードはこの端末のクリップボードだけを通ります（ファイルにも外にも出しません）。<b>LINEなどには貼らないでください。</b></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" onclick="copyMoveCode()">📦 引き継ぎコードをコピー</button>
+      <button class="btn ghost" onclick="pasteMoveCode('movepaste_s')">📥 貼り付けて引き継ぐ</button></div>
+    <textarea id="movepaste_s" class="inp" rows="3" placeholder="自動で読めない時は、ここに長押しで貼り付けてから「貼り付けて引き継ぐ」" style="display:none;width:100%;margin-top:8px;font-size:12px"></textarea>
   </div>
 
   <div class="grid" id="positions"></div>
@@ -4151,6 +4161,39 @@ function renderCarryLink(){
   }catch(e){el.innerHTML='';}
 }
 loadCarry();setInterval(loadCarry,300000);loadCarryPos();setInterval(loadCarryPos,120000);
+/* MOVE-BEGIN ---------- アプリの入れ直し（引き継ぎ） ----------
+   iPhoneのホーム画面アプリのアイコンは、追加した時に固定され、サイト側から変えられない。入れ直すと保存データ
+   （トークン・通知キー・記録・設定）は空になるので、fxnavi_ の全項目を端末内のクリップボードだけで丸ごと運ぶ。
+   コードはファイルにも外部にも出さない。引き継いだらクリップボードを空にする。 */
+const MOVE_PREFIX='FXNAVI-MOVE1:';
+function moveCode(){const st={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('fxnavi_')===0)st[k]=localStorage.getItem(k);}
+  return MOVE_PREFIX+btoa(unescape(encodeURIComponent(JSON.stringify({at:new Date().toISOString(),store:st}))));}
+function parseMoveCode(raw){raw=String(raw||'');const i=raw.indexOf(MOVE_PREFIX);if(i<0)return null;
+  try{const d=JSON.parse(decodeURIComponent(escape(atob(raw.slice(i+MOVE_PREFIX.length).replace(/\s/g,'')))));return d&&d.store&&typeof d.store==='object'?d:null;}catch(e){return null;}}
+function applyMoveCode(raw){const d=parseMoveCode(raw);if(!d)return 0;let n=0;
+  Object.keys(d.store).forEach(k=>{if(k.indexOf('fxnavi_')!==0||typeof d.store[k]!=='string')return;try{localStorage.setItem(k,d.store[k]);n++;}catch(e){}});return n;}
+/* MOVE-END */
+function _copyFallback(t){try{const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;left:-9999px;top:0';
+  document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,t.length);const ok=document.execCommand('copy');ta.remove();return ok;}catch(e){return false;}}
+function copyMoveCode(){const c=moveCode();let n=0;try{n=Object.keys(parseMoveCode(c).store).length;}catch(e){}
+  const done=ok=>toast(ok?('引き継ぎコードをコピーしました（'+n+'項目）。新しいアプリで「貼り付けて引き継ぐ」を押してください'):'コピーできませんでした');
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(c).then(()=>done(true),()=>done(_copyFallback(c)));else done(_copyFallback(c));}
+async function pasteMoveCode(taId){const ta=document.getElementById(taId);let raw=(ta&&ta.value.trim())||'';
+  if(!raw){try{raw=await navigator.clipboard.readText();}catch(e){}}
+  const n=applyMoveCode(raw);
+  if(!n){if(ta){ta.style.display='';ta.focus();}toast('引き継ぎコードが見つかりません。下の欄に長押しで貼り付けてから、もう一度押してください');return;}
+  try{await navigator.clipboard.writeText('');}catch(e){}
+  toast('引き継ぎました（'+n+'項目）。読み込み直します');setTimeout(()=>location.reload(),1200);}
+function renderMoveBar(){const el=document.getElementById('movebar');if(!el)return;
+  let fresh=false;try{fresh=!cfg().token&&!localStorage.getItem('fxnavi_trades')&&!sessionStorage.getItem('fxnavi_movebar_off');}catch(e){}
+  if(!fresh){el.innerHTML='';return;}
+  el.innerHTML='<div class="card" style="margin-bottom:12px;border-color:rgba(56,214,245,.45)!important">'
+    +'<div style="font-weight:700;font-size:14px">📲 前のアプリから引き継ぎますか？</div>'
+    +'<div class="er" style="font-size:12px;line-height:1.7;margin:4px 0 8px">前のアプリの ⚙ →「引き継ぎコードをコピー」を押してから、ここで貼り付けると、トークン・通知キー・記録・設定がそのまま戻ります。</div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="pasteMoveCode(\'movepaste_b\')">📥 貼り付けて引き継ぐ</button>'
+    +'<button class="btn ghost" onclick="try{sessionStorage.setItem(\'fxnavi_movebar_off\',\'1\')}catch(e){};renderMoveBar()">閉じる</button></div>'
+    +'<textarea id="movepaste_b" class="inp" rows="3" placeholder="自動で読めない時は、ここに長押しで貼り付け" style="display:none;width:100%;margin-top:8px;font-size:12px"></textarea></div>';}
+renderMoveBar();
 load();setInterval(load,30000);if(LIVE_PRICE_URL){setInterval(applyLive,9000);setInterval(liveSignals,45000);setInterval(()=>refreshStats(),1800000);}
 if('serviceWorker'in navigator){
   let _refreshing=false;

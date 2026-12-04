@@ -6547,6 +6547,49 @@ class ToolsPolishTest(unittest.TestCase):
         self.assertIn("--gold:#38d6f5", css, "ダッシュボードと色がずれている")
 
 
+class MoveCodeTest(unittest.TestCase):
+    """アプリの入れ直し用の引き継ぎコード。fxnavi_ の全項目（トークン・通知キー・記録）を丸ごと運び、他は運ばない。"""
+
+    def _run(self, body):
+        node = shutil.which("node") or shutil.which("nodejs")
+        if not node:
+            self.skipTest("node が無い")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            s = f.read()
+        js = s[s.index("/* MOVE-BEGIN"):s.index("/* MOVE-END */")]
+        stub = ("function LS(){const m=new Map();return{get length(){return m.size},key:i=>[...m.keys()][i]??null,"
+                "getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),clear:()=>m.clear()};}\n"
+                "var localStorage=LS();\n")
+        script = stub + js + "\nconsole.log(JSON.stringify((function(){" + body + "})()));"
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+        return json.loads(out.stdout.strip().splitlines()[-1])
+
+    def test_round_trip_to_an_empty_app(self):
+        got = self._run(
+            "localStorage.setItem('fxnavi_gh', JSON.stringify({token:'github_pat_x', notifyKey:'キー🔑'}));"
+            "localStorage.setItem('fxnavi_trades', '[{\"reason\":\"夜の急落\"}]');"
+            "localStorage.setItem('other_app', 'x');"
+            "var code = moveCode();"
+            "localStorage.clear();"                                   # 入れ直した新しいアプリは空
+            "var n = applyMoveCode('ここに貼り付け: ' + code + '\\n');"  # 前後に余計な文字があっても読む
+            "return {n:n, gh:localStorage.getItem('fxnavi_gh'), tr:localStorage.getItem('fxnavi_trades'),"
+            "        other:localStorage.getItem('other_app'), prefix:code.slice(0, 13)};")
+        self.assertEqual(got["n"], 2)
+        self.assertIn("github_pat_x", got["gh"])
+        self.assertIn("キー🔑", got["gh"])
+        self.assertIn("夜の急落", got["tr"])
+        self.assertIsNone(got["other"], "fxnavi_ 以外の項目まで運んでいる")
+        self.assertEqual(got["prefix"], "FXNAVI-MOVE1:")
+
+    def test_garbage_and_foreign_keys_are_ignored(self):
+        got = self._run(
+            "var bad = MOVE_PREFIX + btoa(JSON.stringify({store:{evil:'1', fxnavi_mode:'day', fxnavi_x:{a:1}}}));"
+            "return [applyMoveCode(''), applyMoveCode('ただの文章'), applyMoveCode(MOVE_PREFIX + '壊れた'),"
+            "        applyMoveCode(bad), localStorage.getItem('evil'), localStorage.getItem('fxnavi_mode')];")
+        self.assertEqual(got, [0, 0, 0, 1, None, "day"])
+
+
 class FuturisticThemeTest(unittest.TestCase):
     """ネイビー×ネオンシアンのテーマ。両方の画面で、共通の theme.css と背景(fxbg.js)を最後に読み込むこと。"""
 
