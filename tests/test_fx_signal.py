@@ -7535,6 +7535,12 @@ class TpExtendSimTest(unittest.TestCase):
         self.assertAlmostEqual(r["x_ext2"], tsr - F.TP_EXT_AFTER_BUF, msg="元のTPを越えた後は、元のTPの少し下で守る")
         self.assertAlmostEqual(r["x_run"], tsr + 1.2 - 0.5)
 
+    def test_unresolved_trade_is_dropped_from_every_variant(self):
+        # 元のTPには届いたが、伸ばした形はデータの終わりまで決着しない → 取引ごと外す（形ごとの件数をそろえる）
+        tsr = F.P["tsr"]
+        bars, e, sp = self._bars([(0, 0, 0), (0.95 * tsr, 0.3, 0.9 * tsr), (tsr + 0.3, tsr - 0.1, tsr + 0.2)])
+        self.assertEqual(F._simulate_tp_extend(bars, 0, "買い", e, sp), {})
+
     def test_turn_back_before_tp_keeps_half(self):
         tsr = F.P["tsr"]
         bars, e, sp = self._bars([(0, 0, 0), (0.95 * tsr, 0.3, 0.9 * tsr), (0.9 * tsr, -1.5, -1.2)])

@@ -936,13 +936,15 @@ def compute_signal_stats(symbol, th_override=None, entry_range=None, rule=None,
         if TRADE_SINK is not None:     # 長期検証で、1回の計算から年別・前後半・時間帯別を出すため
             rs_ = {k: sim[k] for k in ("advice", "tp_sl") if k in sim}
             if TP_EXT_SINK:
-                rs_.update(_simulate_tp_extend(oh, i, side, entry, sl_pips))
-                rs_.update(_simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s,
-                                                        md_s, bb_s, atr_s, adx_s, aligned_s=aligned_s))
+                ext_ = _simulate_tp_extend(oh, i, side, entry, sl_pips)
+                comb_ = _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s, rsi_s,
+                                                     md_s, bb_s, atr_s, adx_s, aligned_s=aligned_s)
+                if ext_ and comb_:     # どちらかが決着しない取引は両方から外し、全部の形を同じ取引でそろえる
+                    rs_.update(ext_); rs_.update(comb_)
             if LIMIT_SINK:
                 rs_.update(_simulate_limit_entry(oh, i, side, entry, tp, sl, sl_pips))
             if TP_EXT_SINK:
-                if TP_EXT_CHECK is not None:   # テスト用: 同じ取引の既存の値と並べて残す
+                if TP_EXT_CHECK is not None and "c_rule" in rs_:   # テスト用: 同じ取引の既存の値と並べて残す
                     TP_EXT_CHECK.append((dict(rs_), dict(sim), _simulate_exit_candidates(
                         oh, i, side, entry, tp, sl, sl_pips, aligned_s=aligned_s)))
             TRADE_SINK.append((times[i], side, rs_, cost))
@@ -1630,8 +1632,9 @@ def _simulate_tp_extend(oh, i, side, entry, sl_pips):
     out = {}
     for name, kw in TP_EXT_VARIANTS:
         r = run(**kw)
-        if r is not None:
-            out[name] = r
+        if r is None:                 # データの終わりまでに決着しない形があれば、この取引は全部の形から外す
+            return {}                 # （形ごとに件数が変わると、同じ入り方で比べられない）
+        out[name] = r
     return out
 
 
@@ -1711,8 +1714,9 @@ def _simulate_tp_extend_combined(symbol, oh, i, side, entry, sl_pips, ef_s, es_s
     out = {}
     for name, kw in TP_EXT_COMBINED:
         r = run(**kw)
-        if r is not None:
-            out[name] = r
+        if r is None:                 # 決着しない形があれば、この取引は全部の形から外す（件数をそろえる）
+            return {}
+        out[name] = r
     return out
 
 
