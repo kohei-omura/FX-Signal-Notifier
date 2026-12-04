@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-03T13:01:00.246Z",
+  "updated": "2026-12-04T01:58:23.136Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8186,14 +8186,26 @@
       "sl": 174.049,
       "b": 1.800524934383202,
       "ts": 1796291957830,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 46,
       "pct": 46,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796317200000,
+      "bars": 25,
+      "heldMin": 1500,
+      "exit": 174.049,
+      "policies": {
+        "tp_sl": -1.0184,
+        "advice": -0.4829,
+        "advice_watch": 0.0814
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "GBP_JPY",
@@ -8206,14 +8218,26 @@
       "sl": 208.49699999999999,
       "b": 1.7992047713717696,
       "ts": 1796291957837,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 46,
       "pct": 46,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796313600000,
+      "bars": 21,
+      "heldMin": 1260,
+      "exit": 208.497,
+      "policies": {
+        "tp_sl": -1.0219,
+        "advice": -0.7475,
+        "advice_watch": 0.0696
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "GBP_JPY",
@@ -8258,14 +8282,26 @@
       "sl": 106.419,
       "b": 1.798913043478261,
       "ts": 1796301851974,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 63,
       "pct": 63,
       "edgeAdj": 0,
       "mark": "hold",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796314500000,
+      "bars": 11,
+      "heldMin": 660,
+      "exit": 106.419,
+      "policies": {
+        "tp_sl": -1.019,
+        "advice": -0.7636,
+        "advice_watch": 0.125
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "USD_JPY",
@@ -8278,14 +8314,66 @@
       "sl": 160.626,
       "b": 1.8016759776536315,
       "ts": 1796302850244,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 29,
       "pct": 30,
       "edgeAdj": 1,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796311800000,
+      "bars": 6,
+      "heldMin": 360,
+      "exit": 160.626,
+      "policies": {
+        "tp_sl": -1.014,
+        "advice": -0.6816,
+        "advice_watch": -0.6816
+      },
+      "resolvedBy": "server"
+    },
+    {
+      "sym": "EUR_JPY",
+      "mode": "mtf",
+      "side": "short",
+      "entry": 174.145,
+      "fill": 174.145,
+      "sp": 0.005,
+      "tp": 173.923,
+      "sl": 174.28400000000002,
+      "b": 1.5971223021582732,
+      "ts": 1796349490117,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 33,
+      "pct": 33,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "main",
+      "subFilter": null
+    },
+    {
+      "sym": "GBP_JPY",
+      "mode": "mtf",
+      "side": "short",
+      "entry": 208.807,
+      "fill": 208.807,
+      "sp": 0.009,
+      "tp": 208.53,
+      "sl": 208.98,
+      "b": 1.6011560693641618,
+      "ts": 1796349490147,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 33,
+      "pct": 33,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "main",
+      "subFilter": null
     }
   ]
 }
