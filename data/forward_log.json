@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-04T02:37:50.846Z",
+  "updated": "2026-12-04T06:00:36.864Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8346,14 +8346,26 @@
       "sl": 174.28400000000002,
       "b": 1.5971223021582732,
       "ts": 1796349490117,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 33,
       "pct": 33,
       "edgeAdj": 0,
       "mark": "no",
       "src": "main",
-      "subFilter": null
+      "subFilter": null,
+      "result": "tp",
+      "R": 1.5971,
+      "closed": 1796353200000,
+      "bars": 4,
+      "heldMin": 60,
+      "exit": 173.923,
+      "policies": {
+        "tp_sl": 1.564,
+        "advice": 1.564,
+        "advice_watch": 1.0791
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "GBP_JPY",
@@ -8366,14 +8378,26 @@
       "sl": 208.98,
       "b": 1.6011560693641618,
       "ts": 1796349490147,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 33,
       "pct": 33,
       "edgeAdj": 0,
       "mark": "no",
       "src": "main",
-      "subFilter": null
+      "subFilter": null,
+      "result": "tp",
+      "R": 1.6012,
+      "closed": 1796352300000,
+      "bars": 3,
+      "heldMin": 45,
+      "exit": 208.53,
+      "policies": {
+        "tp_sl": 1.548,
+        "advice": 1.548,
+        "advice_watch": -0.0462
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "AUD_JPY",
@@ -8386,14 +8410,46 @@
       "sl": 106.157,
       "b": 1.596685082872928,
       "ts": 1796351860807,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 33,
       "pct": 33,
       "edgeAdj": 0,
       "mark": "no",
       "src": "main",
-      "subFilter": null
+      "subFilter": null,
+      "result": "sl",
+      "R": -1.0387,
+      "closed": 1796361300000,
+      "bars": 10,
+      "heldMin": 150,
+      "exit": 106.157,
+      "policies": {
+        "tp_sl": -1.0387,
+        "advice": -1.0387,
+        "advice_watch": -1.0387
+      },
+      "resolvedBy": "server"
+    },
+    {
+      "sym": "AUD_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 105.724,
+      "fill": 105.724,
+      "sp": 0.008,
+      "tp": 105.071,
+      "sl": 106.087,
+      "b": 1.7988980716253444,
+      "ts": 1796364026861,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 17,
+      "pct": 17,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "all"
     }
   ]
 }
