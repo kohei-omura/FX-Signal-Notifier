@@ -762,6 +762,10 @@ class StrategyCompareTest(RunTestCase):
         self.S = strategies
         self.S.WINDOWS = {"day": (3, 800), "swing": (3, 800)}
         F.MODE = "day"; F.P = F.PARAMS["day"]
+        # 模擬データは日付ごとに変わるので、実行した日によって結果が揺れる（12/5 に対照群のテストが落ちた）。
+        # 検証装置の確かめなので、使う日付を固定して毎回同じデータで見る
+        F.STATS_END = datetime.date(2026, 12, 3)
+        self.addCleanup(setattr, F, "STATS_END", None)
 
     def test_rule_hook_changes_the_entry_set(self):
         """差し替えたルールが実際にエントリーを決めていること。"""
@@ -6612,6 +6616,56 @@ class OldPeriodTest(unittest.TestCase):
         days = sorted(d for _, d in jobs)
         self.assertEqual(days[0], datetime.date(2012, 1, 2)); self.assertEqual(days[-1], datetime.date(2012, 1, 8))
         self.assertNotIn(datetime.date(2012, 1, 7), days, "土曜（休場）まで取りに行っている")
+
+    def _ms(self, d, h=10):
+        return int(datetime.datetime(d.year, d.month, d.day, h, tzinfo=F.JST).timestamp() * 1000)
+
+    def test_cluster_ci_is_wider_when_pairs_move_together(self):
+        import random
+        rnd = random.Random(1)
+        rows = []
+        d = datetime.date(2005, 1, 3)
+        for w in range(300):
+            shock = rnd.gauss(0.0, 1.0)
+            for k in range(4):                                  # 同じ週に4通貨が同じ向きに動く
+                rows.append((self._ms(d + datetime.timedelta(days=7 * w), 10 + k), 0.02 + shock + rnd.gauss(0, 0.2)))
+        c = self.B.cluster_summary(rows)
+        self.assertEqual(c["clusters"], 300)
+        self.assertGreater(c["se"], 1.6 * c["se_naive"], "同時に動く取引を別々の証拠として数えている")
+
+    def test_old2_needs_cluster_ci_and_both_halves(self):
+        d0 = datetime.date(2004, 1, 5)
+        mk = lambda w, r: ("USD_JPY", self._ms(d0 + datetime.timedelta(days=7 * w)), "買い", r, 0.03)
+        good = [mk(w, 1.53 if w % 2 else -0.87) for w in range(400)]           # 控除後 平均 +0.30
+        self.assertTrue(self.B.judge_old2(good)["confirmed"])
+        late_bad = [mk(w, (1.53 if w % 2 else -0.87) if w < 200 else (0.8 if w % 2 else -1.0)) for w in range(400)]
+        r = self.B.judge_old2(late_bad)
+        self.assertLess(r["second_half"]["avg_r"], 0)
+        self.assertFalse(r["confirmed"], "後半がマイナスでも確定にしている")
+        self.assertFalse(self.B.judge_old2([])["confirmed"])
+
+    def test_merge_old2_writes_result_and_keeps_other_keys(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d, True)
+        tgt = os.path.join(d, "bt.json")
+        with open(tgt, "w", encoding="utf-8") as f:
+            json.dump({"hist5": {"x": 1}}, f)
+        d0 = datetime.date(2004, 1, 5); parts = []
+        for k, sym in enumerate(("USD_JPY", "EUR_JPY")):
+            tr = [[sym, self._ms(d0 + datetime.timedelta(days=7 * w)), "買い", 1.0 if (w + k) % 2 else -0.6, 0.03] for w in range(50)]
+            pth = os.path.join(d, f"p{k}.json")
+            with open(pth, "w", encoding="utf-8") as f:
+                json.dump({"mode": "swing", "symbols": [sym], "days_covered": {sym: 400}, "trades": tr}, f)
+            parts.append(pth)
+        self.B.merge_old2(parts, tgt)
+        with open(tgt, encoding="utf-8") as f:
+            bt = json.load(f)
+        self.assertEqual(bt["hist5"], {"x": 1})
+        self.assertEqual(bt["oldtest2"]["all"]["n"], 100)
+        self.assertEqual(set(bt["oldtest2"]["by_sym"]), {"USD_JPY", "EUR_JPY"})
+
+    def test_old2_period_is_before_the_first_old_period(self):
+        self.assertLessEqual(self.B.OLD2_TO, self.B.OLD_FROM)
+        self.assertEqual(self.B.OLD2_MODE, "swing")
 
     def test_stats_end_moves_the_window_and_sees_no_future(self):
         asked = []

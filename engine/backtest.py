@@ -1059,7 +1059,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest"):   # 手動で回す5年検証
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest", "oldtest2"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
@@ -1508,6 +1508,109 @@ def merge_old(paths, target=None):
           f" / 副で確定: {res['confirmed'] or 'なし'}")
 
 
+# ===== 3つ目の期間（2003-11〜2011-11）で「スイング4通貨まとめて」を確かめる（事前登録つき） =====
+# 2026-12-05 に、結果を見る前に決めてコミットした。後から変えない。
+#   きっかけ: 2011〜2021年の検証のあとで気づいた「スイングは4通貨ともうっすらプラス」。同じデータでは証明に
+#     ならないので、まだ一度も使っていない2003-11-28〜2011-11-27で、この1つの仮説だけを試す
+#   ルール: 今のアプリと同じ（パラメータ・上位足の条件・コスト＝今のGMOの公表スプレッド往復）。降り方は advice
+#   仮説（1つだけ）: スイング × 4通貨をまとめた1回あたりの平均Rは 0 より大きい
+#   判定: 円の4通貨は同時に動くので、同じ週（JST・建てた日）に建てた取引を1つの塊として扱う
+#     クラスター頑健な95%区間の下限 > 0 かつ 前半・後半（期間の時刻の中央で分ける）とも平均 > 0 なら【勝ち確定】
+OLD2_FROM, OLD2_TO = datetime.date(2003, 11, 28), datetime.date(2011, 11, 27)
+OLD2_MODE = "swing"
+
+
+def _week_key(ms):
+    d = _jst(ms).date()
+    y, w, _ = d.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def cluster_summary(rows):
+    """rows = [(時刻ms, R(控除後))] → 平均と、週ごとの塊で頑健にした95%区間。"""
+    import math
+    n = len(rows)
+    if n < 3:
+        return None
+    mean = sum(r for _, r in rows) / n
+    groups = {}
+    for t, r in rows:
+        groups.setdefault(_week_key(t), []).append(r - mean)
+    g = len(groups)
+    if g < 2:
+        return None
+    var = sum(sum(v) ** 2 for v in groups.values()) / n ** 2 * g / (g - 1)
+    se = math.sqrt(var)
+    naive = math.sqrt(sum((r - mean) ** 2 for _, r in rows) / (n - 1) / n)
+    return {"n": n, "clusters": g, "avg_r": round(mean, 4), "ci_lo": round(mean - 1.96 * se, 4),
+            "ci_hi": round(mean + 1.96 * se, 4), "se": round(se, 5), "se_naive": round(naive, 5)}
+
+
+def judge_old2(trades):
+    """trades = [(通貨, 時刻ms, 売買, R(advice・控除前), コスト)] → 事前登録の決まりで判定（変えないこと）。"""
+    rows = sorted((t, r - c) for _, t, _, r, c in trades if r is not None)
+    if not rows:
+        return {"confirmed": False, "all": None}
+    mid = (rows[0][0] + rows[-1][0]) / 2
+    a = cluster_summary(rows)
+    h1 = cluster_summary([x for x in rows if x[0] < mid])
+    h2 = cluster_summary([x for x in rows if x[0] >= mid])
+    ok = bool(a and h1 and h2 and a["ci_lo"] > 0 and h1["avg_r"] > 0 and h2["avg_r"] > 0)
+    by_sym, by_year = {}, {}
+    for sym, t, _, r, c in trades:
+        by_sym.setdefault(sym, []).append((t, r - c))
+        by_year.setdefault(str(_jst(t).year), []).append((t, r - c))
+    sm = lambda xs: {"n": len(xs), "avg_r": round(sum(r for _, r in xs) / len(xs), 4)} if xs else None
+    return {"period": [OLD2_FROM.isoformat(), OLD2_TO.isoformat()], "mode": OLD2_MODE,
+            "rule": "事前登録（2026-12-05）: スイング4通貨まとめて、週ごとの塊で頑健な95%区間の下限>0 かつ 前半・後半とも平均>0",
+            "all": a, "first_half": h1, "second_half": h2, "confirmed": ok,
+            "by_sym": {k: sm(v) for k, v in sorted(by_sym.items())},
+            "by_year": {k: sm(v) for k, v in sorted(by_year.items())}}
+
+
+def main_old2():
+    """BACKTEST_MODES=old2 OLD_SYMBOLS=USD_JPY で1通貨ずつ回す。取引そのものを OLD_OUT に書く（まとめは merge-old2）。"""
+    import dukascopy as D
+    global HIST_DAYS
+    syms = [x.strip() for x in os.environ.get("OLD_SYMBOLS", "USD_JPY").split(",") if x.strip()]
+    HIST_DAYS = (OLD2_TO - OLD2_FROM).days
+    src = D.install(F)
+    F.STATS_END = OLD2_TO
+    keep = []
+    try:
+        res = run_hist(OLD2_MODE, src, symbols=syms, keep=keep)
+    finally:
+        F.STATS_END = None
+    first = int(datetime.datetime.combine(OLD2_FROM, datetime.time(), F.JST).timestamp() * 1000)
+    trades = [(sym, t, side, rs.get("advice"), c) for sym, t, side, rs, c in keep if t >= first]
+    out = {"mode": OLD2_MODE, "symbols": syms, "days_covered": (res or {}).get("days_covered"), "trades": trades}
+    path = os.environ.get("OLD_OUT") or f"old2_{'_'.join(syms)}.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    print(f"[OK] {path} に保存（{len(trades)}件）")
+
+
+def merge_old2(paths, target=None):
+    target = target or OUT
+    with open(target, encoding="utf-8") as f:
+        bt = json.load(f)
+    trades, covered = [], {}
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            part = json.load(f)
+        trades.extend(tuple(x) for x in part.get("trades") or [])
+        covered.update({k: v for k, v in (part.get("days_covered") or {}).items() if v})
+    res = judge_old2(trades)
+    res["days_covered"] = covered
+    res["generated_at"] = datetime.datetime.now(F.JST).strftime("%Y-%m-%d %H:%M JST")
+    bt["oldtest2"] = res
+    F.write_json(target, bt)
+    a = res.get("all") or {}
+    print(f"[OK] oldtest2: {'勝ち確定' if res['confirmed'] else '確定せず'} 平均{a.get('avg_r')}R "
+          f"[{a.get('ci_lo')}〜{a.get('ci_hi')}] 前半{(res.get('first_half') or {}).get('avg_r')} "
+          f"後半{(res.get('second_half') or {}).get('avg_r')} n={a.get('n')} 塊={a.get('clusters')}")
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "merge-hist":
         merge_hist(sys.argv[2:])
@@ -1523,6 +1626,10 @@ if __name__ == "__main__":
         main_intervention()
     elif os.environ.get("BACKTEST_MODES", "").strip() == "monthday":
         main_monthday()
+    elif len(sys.argv) > 2 and sys.argv[1] == "merge-old2":
+        merge_old2(sys.argv[2:])
+    elif os.environ.get("BACKTEST_MODES", "").strip() == "old2":
+        main_old2()
     elif len(sys.argv) > 2 and sys.argv[1] == "merge-old":
         merge_old(sys.argv[2:])
     elif os.environ.get("BACKTEST_MODES", "").strip() == "old":
