@@ -5,7 +5,7 @@
     "pct": 0,
     "full": false
   },
-  "generated_at": "2026-12-05 08:55 JST",
+  "generated_at": "2026-12-05 12:01 JST",
   "market_open": false,
   "mode": "mtf",
   "blackout": false,
@@ -760,7 +760,7 @@
       "hold_sl_min": 210,
       "tp_winrate": 32,
       "stats_n": 25,
-      "stats_ts": 1796428265,
+      "stats_ts": 1796439670,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1086,6 +1086,15 @@
           "avg_r": 0.028,
           "ci_lo": -0.101,
           "ci_hi": 0.157
+        },
+        "rsi": {
+          "band": "押し目/戻り(35〜50)",
+          "n": 570,
+          "fast_rate": 20,
+          "mfe": 0.67,
+          "avg_r": 0.052,
+          "ci_lo": -0.046,
+          "ci_hi": 0.149
         }
       },
       "skip_reason": null,
@@ -1094,7 +1103,7 @@
       "hold_sl_min": 240,
       "tp_winrate": 29,
       "stats_n": 17,
-      "stats_ts": 1796428265,
+      "stats_ts": 1796439669,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1388,8 +1397,8 @@
       },
       "mtf": {
         "1hour": 1,
-        "4hour": 0,
-        "label": "1h↑上昇 / 4h→レンジ",
+        "4hour": -1,
+        "label": "1h↑上昇 / 4h↓下降",
         "aligned": 0
       },
       "fast": {
@@ -1430,7 +1439,7 @@
       "hold_sl_min": 135,
       "tp_winrate": 38,
       "stats_n": 24,
-      "stats_ts": 1796428265,
+      "stats_ts": 1796439669,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1767,7 +1776,7 @@
       "hold_sl_min": 90,
       "tp_winrate": 35,
       "stats_n": 23,
-      "stats_ts": 1796428265,
+      "stats_ts": 1796439669,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1855,49 +1864,5 @@
     }
   ],
   "open_positions": [],
-  "closed_positions": [],
-  "degraded": true,
-  "degraded_at": "2026-12-05 11:56 JST",
-  "warnings": [
-    {
-      "tag": "api:/ticker",
-      "msg": "API失敗 /ticker : status=5 [{'message_code': 'ERR-5201', 'message_string': 'MAINTENANCE. Please wait for a while'}]"
-    },
-    {
-      "tag": "ticker",
-      "msg": "現在値(ticker)を取得できませんでした"
-    },
-    {
-      "tag": "breaker",
-      "msg": "API連続失敗5回。以降は再試行を打ち切って早く抜ける"
-    },
-    {
-      "tag": "ohlc:EUR_JPY",
-      "msg": "EUR_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:USD_JPY",
-      "msg": "USD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:GBP_JPY",
-      "msg": "GBP_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "mtf:1hour",
-      "msg": "USD_JPY の1hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "ohlc:AUD_JPY",
-      "msg": "AUD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "mtf:4hour",
-      "msg": "USD_JPY の4hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "skip-status",
-      "msg": "価格取得に失敗。status.jsonは更新せず前回の表示を維持する（次回再生成）"
-    }
-  ]
+  "closed_positions": []
 }
