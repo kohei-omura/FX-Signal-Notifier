@@ -576,6 +576,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
   </header>
 
   <div id="movebar"></div>
+  <div id="gotobiblock"></div>
   <div id="offlinebar"></div>
   <div id="verdictbar" onclick="onVerdictTap(event)"><span class="vseg">読み込み中…</span></div>
 
@@ -599,7 +600,6 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <div class="dcnt-c"><i>最高連チャン</i><b id="dc-run">0</b></div>
     </div>
   </div>
-  <div id="gotobiblock"></div>
   <div id="crashblock"></div>
   <div id="intvblock"></div>
   <div id="sessblock"></div>
@@ -633,6 +633,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <select id="f_mode" onchange="document.getElementById('pipsRow').classList.toggle('hide', this.value!=='manual')">
         <option value="auto">ATRで自動推奨（おすすめ）</option>
         <option value="manual">pipsを自分で指定</option>
+        <option value="gotobi">🗓 五十日（OCOは五十日の決まり・9:55決済）</option>
       </select></div>
     <div class="two hide" id="pipsRow">
       <div class="fld"><label>利確 pips</label><input class="inp" id="f_tp" inputmode="decimal" placeholder="例 15"></div>
@@ -1020,7 +1021,16 @@ async function addPos(){const c=needCfg();if(!c)return;
     if(typeof zoneNow==='function'){ const _z=zoneNow(); pos.entry_zone=(_z&&(_z.name||_z.zone))?String(_z.name||_z.zone):(typeof _z==='object'?'':String(_z||'')); }
   }catch(e){}
   let autoNote='';
-  if($('#f_mode').value==='manual'){const tp=parseFloat($('#f_tp').value),sl=parseFloat($('#f_sl').value);
+  if($('#f_mode').value==='gotobi'){
+    // 五十日の建玉。ほかのモードの助言は出さず、OCO（五十日の決まり）と 9:55 決済だけで降りる
+    const g=(S.gotobi&&S.gotobi.today)?S.gotobi:(S.gotobi_next||{});
+    pos.strategy='gotobi'; pos.auto=false;
+    pos.sl_pips=+(g.stop||30); if(g.tp) pos.tp_pips=+g.tp;
+    if(sym!=='USD_JPY'||(pos.side||'long')!=='long') toast('五十日はドル円の買いです。通貨と売買を確かめてください');
+    const _e=+pos.entry;
+    autoNote='（五十日: '+(g.tp?'TP '+(_e+g.tp*PS).toFixed(3)+' / ':'')+'SL '+(_e-(g.stop||30)*PS).toFixed(3)+'・9:55決済）';
+  }
+  else if($('#f_mode').value==='manual'){const tp=parseFloat($('#f_tp').value),sl=parseFloat($('#f_sl').value);
     if(isFinite(tp))pos.tp_pips=tp;if(isFinite(sl))pos.sl_pips=sl;}
   else{
     // 画面で選択中のスタイルのTP/SL（そのペアのライブ計算値）を付与し、サーバー側の再設定を止める
@@ -1877,17 +1887,33 @@ function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)re
 /* 急落注意日（月初・重要指標の日。夜は一段強く）。サーバーが status.json に載せた日だけ出す。 */
 function renderGotobi(){
   const el=document.getElementById('gotobiblock'); if(!el) return;
-  const g=S&&S.gotobi;
-  if(!g||!g.today){ el.innerHTML=''; return; }
-  const lot=g.units?(Number(g.units).toLocaleString()+'通貨'):'資金を設定するとロットが出ます';
-  const step=g.closed?'✅ 今日の分は終わり（決済済みか確認）':(g.opened?'⏳ 9:55に決済（成行）。逆指値も取り消す':'▶ 8:00に買い（成行）');
-  el.innerHTML='<div class="card" style="margin-bottom:10px;border:1.5px solid var(--cyan,#38d6f5)">'
-    +'<div class="ev" style="font-weight:800;font-size:15px;color:var(--cyan,#38d6f5)">🗓 今日は五十日（ドル円の仲値買い）</div>'
-    +'<div class="er" style="font-size:12.5px;line-height:1.85;margin-top:4px">'
-    +'<b>8:00に ドル円【買い】'+escHtml(lot)+'</b> → <b>9:55に決済</b><br>'
-    +'逆指値＝買った値段の'+escHtml(String(g.stop||30))+'pips下'+(g.sl_now?'（今なら '+Number(g.sl_now).toFixed(3)+'）':'')
-    +'・最大の損 約'+Number(g.max_loss_yen||0).toLocaleString()+'円<br>'
-    +escHtml(step)+'<br><span style="opacity:.75">23年の検証で勝ち確定'+(g.avg_pips?'（1回平均 +'+Number(g.avg_pips).toFixed(1)+'pips・勝率約60%）':'')+'</span></div></div>';
+  const g=S&&S.gotobi, nx=S&&S.gotobi_next;
+  const f3=v=>v!=null?Number(v).toFixed(3):'';
+  const ocoTxt=p=>p.tp
+    ?('OCO：指値（利確）買値＋'+escHtml(String(p.tp))+'pips'+(p.tp_now?'（今なら '+f3(p.tp_now)+'）':'')
+      +'／逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''))
+    :('逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''));
+  const lotTxt=p=>p.units?(Number(p.units).toLocaleString()+'通貨'):'資金を設定するとロットが出ます';
+  const stat=p=>'23年の検証で勝ち確定'+(p.avg_pips!=null?'（1回平均 +'+Number(p.avg_pips).toFixed(1)+'pips・勝率'+(p.winrate||60)+'%）':'');
+  if(g&&g.today){
+    const step=g.closed?'✅ 今日の分は終わり（決済済みか確認）':(g.opened?'⏳ 9:55までにOCOに届かなければ成行で決済し、OCOを取り消す':'▶ 8:00に買い（成行）→ すぐOCO');
+    el.innerHTML='<div class="card" style="margin-bottom:12px;border:1.5px solid var(--cyan,#38d6f5)">'
+      +'<div class="ev" style="font-weight:800;font-size:15.5px;color:var(--cyan,#38d6f5)">🗓 今日は五十日（ドル円の仲値買い）</div>'
+      +'<div class="er" style="font-size:12.5px;line-height:1.85;margin-top:4px">'
+      +'<b>8:00に ドル円【買い】'+escHtml(lotTxt(g))+'</b> → <b>9:55に決済</b><br>'+ocoTxt(g)
+      +'<br>最大の損 約'+Number(g.max_loss_yen||0).toLocaleString()+'円<br>'+escHtml(step)
+      +'<br><span style="opacity:.75">'+escHtml(stat(g))+'</span></div></div>';
+    return;
+  }
+  if(!nx||!nx.date){ el.innerHTML=''; return; }
+  const [Y,M,D]=String(nx.date).split('-').map(Number), wd='日月火水木金土'[new Date(Date.UTC(Y,M-1,D)).getUTCDay()];
+  const days=Math.round((new Date(nx.date+'T00:00:00+09:00')-new Date(new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})+'T00:00:00+09:00'))/864e5);
+  el.innerHTML='<div class="card" style="margin-bottom:12px;padding:12px 14px">'
+    +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--cyan,#38d6f5)">🗓 五十日</b>'
+    +'<span class="chip">次は '+M+'/'+D+'('+wd+')'+(days===0?' 今日':days===1?' 明日':' あと'+days+'日')+'</span>'
+    +'<span class="chip">8:00 買い → 9:55 決済</span></div>'
+    +'<div class="er" style="font-size:12px;line-height:1.75;margin-top:6px;opacity:.9">ドル円 '+escHtml(lotTxt(nx))+'・'+ocoTxt(nx)
+    +'<br><span style="opacity:.75">'+escHtml(stat(nx))+'。前の朝7:30ごろにLINEでお知らせします</span></div></div>';
 }
 function renderCrashAlert(){
   const el=document.getElementById('crashblock'); if(!el) return;

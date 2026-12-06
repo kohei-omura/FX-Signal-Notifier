@@ -8169,7 +8169,8 @@ class GotobiNotifyTest(RunTestCase):
         self.write(F.data_path("account.json"), {"equity": 90143})
         self.write(F.BT_FILE, {"gotobi": {"all": {"avg_pips": 2.933}},
                                "gotobi_risk": {"pick": {"stop": 30, "units": 13000},
-                                               "variants": [{"stop": 30, "judge": {"all": {"avg_pips": 2.742}}}]}})
+                                               "variants": [{"stop": 30, "judge": {"all": {"avg_pips": 2.742}}}]},
+                               "gotobi_oco": {"pick": {"tp": 50, "sl": 30, "avg_pips": 2.567, "winrate": 59}}})
         self.sent = []
 
     def tick(self, y, m, d, h, mi, market=True):
@@ -8182,8 +8183,10 @@ class GotobiNotifyTest(RunTestCase):
         self.assertEqual([k for k, _ in self.sent], ["line", "mail"])
         msg = self.sent[0][1]
         self.assertIn("8:00に ドル円を【買い】14,000通貨", msg)            # 5%=4,507円→15,000 だが25倍の上限 14,000
-        self.assertIn("30pips下（今の値段なら 154.702）", msg)
-        self.assertIn("1回平均 +2.7pips", msg)
+        self.assertIn("逆指値（損切り）＝買った値段の30pips下（今の値段なら 154.702）", msg)
+        self.assertIn("指値（利確）＝買った値段の50pips上（今の値段なら 155.502）", msg)
+        self.assertIn("1回平均 +2.6pips・勝率59%", msg)
+        self.assertIn("「🗓 五十日」を選ぶ", msg)
         self.tick(2026, 12, 10, 7, 37); self.tick(2026, 12, 10, 8, 30)
         self.assertEqual(len(self.sent), 2, "同じ日に「買い」を2回送っている／時間外に送っている")
         info = self.tick(2026, 12, 10, 9, 42)
@@ -8204,6 +8207,27 @@ class GotobiNotifyTest(RunTestCase):
         self.assertFalse(F.is_gotobi(datetime.date(2026, 12, 5), off))
         # 2025-01-05(日) → 1/3・1/2・1/1(休) → 12/31(休) → 2024-12-30
         self.assertTrue(F.is_gotobi(datetime.date(2024, 12, 30), off))
+
+    def test_plan_uses_last_price_when_market_closed(self):
+        self.addCleanup(setattr, F, "STATUS_FILE", F.STATUS_FILE)
+        F.STATUS_FILE = F.data_path("status.json")              # 一時フォルダの中（本物の status.json を書き換えない）
+        self.write(F.STATUS_FILE, {"pairs": [{"symbol": "USD_JPY", "bid": 155.0, "ask": 155.002}]})
+        pl = F.gotobi_plan({})
+        self.assertEqual(pl["units"], 14000); self.assertAlmostEqual(pl["sl_now"], 154.702)
+
+    def test_next_gotobi(self):
+        off = lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
+        self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 6), off), datetime.date(2026, 12, 10))
+        self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 10), off), datetime.date(2026, 12, 10))
+        self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 26), off), datetime.date(2026, 12, 30), "12/31(休)→30日")
+
+    def test_gotobi_position_gets_no_other_mode_advice(self):
+        pos = {"id": "g1", "symbol": "USD_JPY", "side": "long", "entry": 155.0, "lot": 14000, "tp_pips": 50,
+               "sl_pips": 30, "status": "open", "strategy": "gotobi", "mode": "mtf"}
+        res = F.check_positions({"positions": [pos]}, {"USD_JPY": {"bid": 155.40, "ask": 155.402}})
+        mail, line, adv = res[0], res[1], res[2]
+        self.assertEqual((mail, line), ([], []), "五十日の建玉に、ほかのモードの通知を出している")
+        self.assertNotIn("g1", adv)
 
     def test_status_carries_gotobi_for_the_screen(self):
         F._GOTOBI = {"today": True, "units": 14000, "stop": 30.0}

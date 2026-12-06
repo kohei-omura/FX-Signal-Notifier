@@ -3514,6 +3514,10 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
     for p in data.get("positions", []):
         if p.get("status", "open") != "open" or p.get("symbol") not in ticker:
             continue
+        if p.get("strategy") == "gotobi":
+            # 五十日の建玉は、OCO（TP・SL）と 9:55 の時間決済だけで降りる（検証どおり）。
+            # ほかのモードの物差しで「利益を守る」「TPを伸ばす」を出すと、確かめていない別のやり方になる
+            continue
         info = position_pl(p, ticker); side = info["side"]
         prev = prev_state.get(p.get("id"), {})
         # 建てたときのモードの物差しで見る。混在運用でここを取り違えると、
@@ -4015,6 +4019,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
            if (INTV_SHOW and _INTV and _INTV.get("on")) else {}),
         **({"crash_alert": _ca} if (market_open and (_ca := crash_alert())) else {}),
         **({"gotobi": _GOTOBI} if _GOTOBI else {}),
+        **({"gotobi_next": _GOTOBI_NEXT} if _GOTOBI_NEXT else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
                      "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
@@ -4323,6 +4328,7 @@ GOTOBI_SENT_FILE = "gotobi_sent.json"
 GOTOBI_OPEN_WIN = ((7, 30), (8, 0))     # この間の最初の回で「8:00に買い」
 GOTOBI_CLOSE_WIN = ((9, 40), (9, 55))   # この間の最初の回で「9:55に決済」
 _GOTOBI = None                          # この回の五十日の情報（画面に出す）
+_GOTOBI_NEXT = None                     # 次の五十日と、その日の計画（画面に常に出す）
 
 
 def _gotobi_off():
@@ -4342,21 +4348,41 @@ def is_gotobi(d, off=None):
     return d in G.gotobi_days(d - datetime.timedelta(days=3), d + datetime.timedelta(days=12), off)
 
 
+def next_gotobi(today, off=None):
+    """today 以降で一番近い五十日（今日が五十日なら今日）。"""
+    import gotobi as G
+    off = off or _gotobi_off()
+    days = G.gotobi_days(today - datetime.timedelta(days=3), today + datetime.timedelta(days=45), off)
+    return next((d for d in days if d >= today), None)
+
+
 def gotobi_plan(ticker):
     import gotobi as G
     bt = read_json(BT_FILE) or {}
     pick = (bt.get("gotobi_risk") or {}).get("pick") or {}
-    stop = float(pick.get("stop") or 30)
+    oco = (bt.get("gotobi_oco") or {}).get("pick") or {}
+    stop = float(oco.get("sl") or pick.get("stop") or 30)
+    tp = oco.get("tp")
     q = (ticker or {}).get("USD_JPY") or {}
     ask = q.get("ask") or q.get("bid")
+    if not ask:          # 休場中は今の値段が無い。前回の画面の値段でロットの目安を出す
+        try:
+            ask = next((float(x.get("ask") or x.get("bid")) for x in (read_json(STATUS_FILE) or {}).get("pairs") or []
+                        if x.get("symbol") == "USD_JPY" and (x.get("ask") or x.get("bid"))), None)
+        except (TypeError, ValueError):
+            ask = None
     eq = account_jpy()
     units = G.lot_for(stop, eq, float(ask)) if (eq and ask) else 0
     v = next((x for x in (bt.get("gotobi_risk") or {}).get("variants") or [] if x.get("stop") == pick.get("stop")), {})
     avg = (((v.get("judge") or {}).get("all") or {}).get("avg_pips")
            or ((bt.get("gotobi") or {}).get("all") or {}).get("avg_pips"))
-    return {"stop": stop, "units": units, "ask": ask, "equity": round(eq),
+    if oco.get("avg_pips") is not None:
+        avg = oco["avg_pips"]
+    return {"stop": stop, "tp": tp, "units": units, "ask": ask, "equity": round(eq),
             "sl_now": round(float(ask) - stop * PIP_SIZE, 3) if ask else None,
-            "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg}
+            "tp_now": round(float(ask) + float(tp) * PIP_SIZE, 3) if (ask and tp) else None,
+            "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg,
+            "winrate": oco.get("winrate")}
 
 
 def gotobi_open_message(pl):
@@ -4364,15 +4390,26 @@ def gotobi_open_message(pl):
     lot = f"{pl['units']:,}通貨" if pl.get("units") else "（資金の設定が無いためロットを出せません）"
     sl = f"（今の値段なら {pl['sl_now']:.3f}）" if pl.get("sl_now") else ""
     avg = f"1回平均 +{pl['avg_pips']:.1f}pips・" if pl.get("avg_pips") else ""
+    wr = f"勝率{pl['winrate']}%" if pl.get("winrate") else "勝率約60%"
+    if pl.get("tp"):
+        tp = f"（今の値段なら {pl['tp_now']:.3f}）" if pl.get("tp_now") else ""
+        oco = (f"▶ 建てたらすぐ OCO\n"
+               f"　・指値（利確）＝買った値段の{float(pl['tp']):.0f}pips上{tp}\n"
+               f"　・逆指値（損切り）＝買った値段の{pl['stop']:.0f}pips下{sl}\n"
+               f"▶ 9:55までにどちらにも届かなければ、成行で決済してOCOを取り消す\n")
+    else:
+        oco = (f"▶ 建てたらすぐ 逆指値＝買った値段の{pl['stop']:.0f}pips下{sl}\n"
+               f"▶ 9:55に決済（成行）。逆指値は取り消す\n")
     return (f"🗓 今日は五十日（ドル円の仲値買いの日）\n"
             f"▶ 8:00に ドル円を【買い】{lot}（成行）\n"
-            f"▶ 建てたらすぐ 逆指値＝買った値段の{pl['stop']:.0f}pips下{sl}\n"
-            f"▶ 9:55に決済（成行）。逆指値は取り消す\n\n"
-            f"23年の検証で勝ち確定: {avg}勝率約60%\n"
-            f"1回の最大の損 約{pl['max_loss_yen']:,}円{pct}")
+            f"{oco}\n"
+            f"23年の検証で勝ち確定: {avg}{wr}\n"
+            f"1回の最大の損 約{pl['max_loss_yen']:,}円{pct}\n"
+            f"アプリに登録する時は、決め方で「🗓 五十日」を選ぶ")
 
 
-GOTOBI_CLOSE_MESSAGE = "⏰ 9:55に五十日のドル円を決済（成行）\n逆指値の取り消しも忘れずに"
+GOTOBI_CLOSE_MESSAGE = ("⏰ 9:55に五十日のドル円を決済（成行）\n"
+                        "OCOでもう決済済みなら何もしない。残っていれば成行で決済し、OCOを取り消す")
 
 
 def gotobi_tick(now, ticker, market_open, line=None, mail=None):
@@ -4427,11 +4464,14 @@ def main():
             record_quotes(ticker)
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
-    global _GOTOBI
+    global _GOTOBI, _GOTOBI_NEXT
     try:
-        _GOTOBI = gotobi_tick(datetime.datetime.now(JST), ticker, market_open)
+        _now = datetime.datetime.now(JST)
+        _GOTOBI = gotobi_tick(_now, ticker, market_open)
+        _nd = next_gotobi(_now.date() + datetime.timedelta(days=1 if _now.hour >= 10 else 0))
+        _GOTOBI_NEXT = dict(gotobi_plan(ticker), date=_nd.isoformat()) if _nd else None
     except Exception as e:
-        _GOTOBI = None
+        _GOTOBI = _GOTOBI_NEXT = None
         warn(f"五十日の通知を作れませんでした: {e}", tag="gotobi")
     prev_stats = load_prev_stats()
     prev_state = load_prev_state()
