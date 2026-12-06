@@ -6802,6 +6802,79 @@ class GotobiTest(unittest.TestCase):
         self.assertEqual((G.FROM, G.TO), (datetime.date(2003, 11, 28), datetime.date(2026, 11, 27)))
 
 
+class AnomaliesTest(unittest.TestCase):
+    """研究から持ってきた4つの仮説の検証（取引の向き・コスト・モメンタムの作り方・Holm法の判定）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "engine"))
+        import anomalies as A
+        cls.A = A
+
+    class Src:
+        J = datetime.timezone(datetime.timedelta(hours=9))
+
+        def __init__(self, px):
+            self.px = px                       # {(sym, date, (h, m)): 価格}
+
+        def minutes(self, sym, u):
+            out = []
+            for (s, d, hm), p in self.px.items():
+                t = datetime.datetime(d.year, d.month, d.day, hm[0], hm[1], tzinfo=self.J)
+                if s == sym and t.astimezone(datetime.timezone.utc).date() == u:
+                    out.append((int(t.timestamp() * 1000), p, p, p, p, 1.0))
+            return out
+
+    def test_h1_buys_tokyo_and_h2_sells_new_york(self):
+        d = datetime.date(2024, 3, 5)
+        src = self.Src({("USD_JPY", d, (10, 0)): 150.00, ("USD_JPY", d, (15, 0)): 150.10,
+                        ("USD_JPY", d, (22, 0)): 150.20, ("USD_JPY", d + datetime.timedelta(days=1), (2, 0)): 150.05})
+        self.assertAlmostEqual(self.A.h1_trade(src, d), 10 - 0.2)
+        self.assertAlmostEqual(self.A.h2_trade(src, d), 15 - 0.2, msg="米国時間は売りなので、下がれば勝ち")
+
+    def test_tsmom_follows_the_past_direction_for_one_month(self):
+        D = datetime.date
+        an = [(D(2020, m, 1), p) for m, p in zip(range(1, 6), (100.0, 102.0, 101.0, 103.0, 102.0))]
+        tr = self.A.tsmom_trades(an, "USD_JPY", 1)
+        cost = 0.2 * 0.01
+        self.assertEqual(len(tr), 3)                                   # 2月・3月・4月に建てる（5月は翌月が無い）
+        self.assertAlmostEqual(tr[0][1], (101 - 102) / 102 * 100 - cost / 102 * 100)    # 2月は上がった→買い→3月に下げて負け
+        self.assertAlmostEqual(tr[1][1], -(103 - 101) / 101 * 100 - cost / 101 * 100)   # 3月は下がった→売り→負け
+        self.assertEqual(len(self.A.tsmom_trades(an, "USD_JPY", 12)), 0)
+
+    def test_month_anchor_is_the_first_business_day(self):
+        D = datetime.date
+        off = lambda d: d.weekday() >= 5 or (d.month == 1 and d.day <= 3)
+        src = self.Src({("EUR_JPY", D(2022, 1, 4), (8, 0)): 130.0, ("EUR_JPY", D(2022, 2, 1), (8, 0)): 131.0,
+                        ("EUR_JPY", D(2022, 1, 1), (8, 0)): 999.0})
+        an = self.A.month_anchors(src, "EUR_JPY", off, D(2022, 1, 1), D(2022, 2, 28))
+        self.assertEqual(an, [(D(2022, 1, 4), 130.0), (D(2022, 2, 1), 131.0)])
+
+    def test_judge_uses_holm_and_needs_halves_and_recent(self):
+        D = datetime.date
+        def rows(mu, n=1200, flip_recent=False):
+            out = []
+            for k in range(n):
+                d = D(2004, 1, 5) + datetime.timedelta(days=7 * k)
+                x = mu + (3.0 if k % 2 else -3.0)
+                if flip_recent and d >= self.A.RECENT_FROM:
+                    x = -abs(x)
+                out.append((d, x))
+            return out
+        res = self.A.judge({"H1": self.A.evaluate(rows(0.5)), "H2": self.A.evaluate(rows(0.0)),
+                            "H3": self.A.evaluate(rows(0.5, flip_recent=True)), "H4": self.A.evaluate(rows(0.16))})
+        self.assertTrue(res["H1"]["confirmed"])
+        self.assertFalse(res["H2"]["confirmed"])
+        self.assertFalse(res["H3"]["confirmed"], "直近5年がマイナスでも確定にしている")
+        self.assertLess(res["H4"]["all"]["p"], 0.05)
+        self.assertGreater(res["H4"]["p_holm"], res["H4"]["all"]["p"], "4つ試したぶん厳しくしていない")
+
+    def test_preregistered_settings(self):
+        A = self.A
+        self.assertEqual(A.HYPOTHESES, ("H1", "H2", "H3", "H4"))
+        self.assertEqual((A.FROM, A.TO, A.ALPHA), (datetime.date(2003, 11, 28), datetime.date(2026, 11, 27), 0.05))
+
+
 class MoveCodeTest(unittest.TestCase):
     """アプリの入れ直し用の引き継ぎコード。fxnavi_ の全項目（トークン・通知キー・記録）を丸ごと運び、他は運ばない。"""
 

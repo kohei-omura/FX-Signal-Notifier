@@ -1,0 +1,63 @@
+name: Backtest 4 known FX anomalies (pre-registered)
+
+# 研究で知られた4つの仮説（東京時間の円安・米国時間の円高・時系列モメンタム12か月/1か月）を、23年ぶんで確かめる（手動で1回）。
+# 判定の決まりは engine/anomalies.py の先頭（2026-12-06 に結果を見る前にコミット）。
+# 足は5年・過去検証で貯めたデューカスコピーのキャッシュを使う（足りない日だけ取り足す）。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  anomalies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt holidays==0.58
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - name: Fill missing days for the 4 yen pairs (2003-11 .. 2026-11)
+        env:
+          DUKAS_FROM: "2003-11-28"
+          DUKAS_TO: "2026-11-27"
+          DUKAS_WORKERS: "2"
+          DUKAS_BUDGET_MIN: "150"
+        run: python engine/dukascopy.py
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Judge with the pre-registered rule, write backtest.json and push
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/anomalies.py
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: 4 known FX anomalies (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0
