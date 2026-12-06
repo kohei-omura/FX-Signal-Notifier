@@ -560,10 +560,11 @@ function renderLearnings(){
     +'<div class="note" style="margin-top:8px">最終更新 '+escHtml(d.updated||'')+'。毎週日曜の朝に、★の項目と最近の学びをメールでも届けます。</div>';
 }
 /* ===== モードの目印と、取引ごとの振り返り ===== */
-var MODE_BADGE={scalp:['スキャル','mb-scalp'],day:['デイ','mb-day'],swing:['スイング','mb-swing'],mtf:['上位足','mb-mtf']};
+var MODE_BADGE={scalp:['スキャル','mb-scalp'],day:['デイ','mb-day'],swing:['スイング','mb-swing'],mtf:['上位足','mb-mtf'],gotobi:['五十日','mb-gotobi']};
 function _modeBadge(x){
   var m=x&&x.mode, b=MODE_BADGE[m];
   if(!b) return '<span class="mb mb-unk" title="アプリに登録していない取引はモードが分かりません">不明</span>';
+  if(x.modeSrc==='gotobi-rule') return '<span class="mb '+b[1]+'" title="アプリ未登録。五十日の8時台に買い、10時までに決済したドル円の取引">'+b[0]+'<small>時刻</small></span>';
   if(x.modeSrc==='signal') return '<span class="mb '+b[1]+' mb-est" title="アプリ未登録。同じ時刻の合図の記録から推定">'+b[0]+'<small>推定</small></span>';
   var src=x.modeSrc==='position'?'建玉の記録':(x.modeSrc==='recovered'?'TP/SL幅から割り出し':'当時の運用モード');
   return '<span class="mb '+b[1]+'" title="モードの出所: '+src+'">'+b[0]+'</span>';
@@ -599,7 +600,7 @@ function toggleTradeDetail(i,row){
     var c=det.querySelector('.tdchart'); if(c) c.innerHTML='<div class="tdnote" style="padding:8px">チャートを読めませんでした（'+escHtml(String(e&&e.message||e))+'）</div>'; });
 }
 function tradeDetailHtml(x,el,rv){
-  var mode=x.mode||(el&&el.mode)||'', ML={scalp:'スキャル',day:'デイ',swing:'スイング',mtf:'上位足フォロー'};
+  var mode=x.mode||(el&&el.mode)||'', ML={scalp:'スキャル',day:'デイ',swing:'スイング',mtf:'上位足フォロー',gotobi:'五十日（仲値のドル買い）'};
   var side=x.side||(el&&(el.side==='買'?'買い':el.side==='売'?'売り':'')), d=side==='売り'?-1:1;
   var entry=x.entry!=null?+x.entry:(el&&el.entry!=null?+el.entry:null);
   var tpP=x.tp_pips!=null?+x.tp_pips:(el&&el.tp_pips), slP=x.sl_pips!=null?+x.sl_pips:(el&&el.sl_pips);
@@ -869,6 +870,36 @@ function _elUnlink(x,cands){
    (data/forward_log.json) に、同じ通貨・同じ売買の合図が「建てた時刻の60分前〜5分後」に
    あれば、そのモードの取引とみなす（推定）。建てた時刻がGMOのCSVで分かる取引だけ。 */
 var SIG_BEFORE_MIN=60, SIG_AFTER_MIN=5;
+/* 五十日（data/gotobi_days.json）。アプリに登録しなかったCSVの取引でも、
+   五十日の 7:45〜8:30 に買い、同じ日の 10:05 までに決済したドル円は五十日の取引として数える */
+var GOTOBI_DAYS=null;
+async function loadGotobiDays(){
+  if(GOTOBI_DAYS) return GOTOBI_DAYS;
+  var c=_ghCfg(), urls=[];
+  if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/gotobi_days.json');
+  urls.push('./data/gotobi_days.json');
+  for(var i=0;i<urls.length;i++){
+    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok){ var j=await r.json(); if(j&&j.days){ GOTOBI_DAYS=j.days; return GOTOBI_DAYS; } } }catch(e){}
+  }
+  return [];
+}
+function _jstParts(d){ var j=new Date(d.getTime()+9*3600e3); return {ymd:j.toISOString().slice(0,10), hm:j.getUTCHours()*60+j.getUTCMinutes()}; }
+function gotobiInfer(days){
+  if(!days||!days.length) return {inferred:0};
+  var set={}; days.forEach(function(d){ set[d]=1; });
+  var t=loadTrades(), n=0;
+  t.forEach(function(x){
+    if(x.mode&&MODE_SRC_OK[x.modeSrc]&&x.modeSrc!=='gotobi-rule') return;   // 登録で分かっているものは触らない
+    if(String(x.pair||'').replace('_','/')!=='USD/JPY'||String(x.side||'').indexOf('買')<0) return;
+    var op=_tOpen(x), cl=_tJst(x.closed_at||''); if(!op||!cl) return;
+    var a=_jstParts(op), b=_jstParts(cl);
+    if(!set[a.ymd]||a.ymd!==b.ymd) return;
+    if(a.hm<7*60+45||a.hm>8*60+30||b.hm>10*60+5) return;
+    if(x.mode!=='gotobi'||x.modeSrc!=='gotobi-rule'){ x.mode='gotobi'; x.modeSrc='gotobi-rule'; n++; }
+  });
+  if(n) saveTrades(t);
+  return {inferred:n};
+}
 async function loadFwdLog(){
   var c=_ghCfg(), urls=[];
   if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/forward_log.json');
@@ -1064,6 +1095,7 @@ function coverageNote(){
 async function entryLogSync(){
   var added=await entryLogFetch(false);
   var r=entryLogAttach();
+  try{ gotobiInfer(await loadGotobiDays()); }catch(e){}
   var si={inferred:0,total:0}; try{ si=signalInfer(await loadFwdLog()); }catch(e){}
   try{
     var c=_ghCfg();
@@ -1110,11 +1142,12 @@ var SPREAD_PIPS_T = {USD_JPY:0.2, EUR_JPY:0.4, GBP_JPY:0.9, AUD_JPY:0.5};
    検証の棒と比べものにならなくなる。
    まず backtest.json から通貨ごとに逆算し（下の slFallback）、それも
    無い時だけこの値を使う。値は1年ぶんの実測から出したもの。 */
-var MODE_SL_PIPS  = {scalp:2.1, day:12.3, swing:33.1, mtf:16.9};
-var MODE_LABEL_T  = {scalp:'スキャル(1分)', day:'デイ(15分)', swing:'スイング(1時間)', mtf:'mtf(上位足押し目)'};
-var MODE_ORDER_T  = ['mtf','swing','day','scalp'];
+var MODE_SL_PIPS  = {scalp:2.1, day:12.3, swing:33.1, mtf:16.9, gotobi:30};
+var MODE_LABEL_T  = {scalp:'スキャル(1分)', day:'デイ(15分)', swing:'スイング(1時間)', mtf:'mtf(上位足押し目)', gotobi:'🗓 五十日(仲値)'};
+var MODE_ORDER_T  = ['gotobi','mtf','swing','day','scalp'];
 // モードの出所として信用できるもの（それ以外は当時の画面モードの写し）
-var MODE_SRC_OK   = {position:1, recovered:1};
+//   gotobi-rule = 五十日の8時台に買い・10時までに決済したドル円（日付と時刻で決まるので推定ではない）
+var MODE_SRC_OK   = {position:1, recovered:1, 'gotobi-rule':1};
 // 1通貨あたり月あたりのシグナル数。backtest.json の実測から算出（営業日21日換算）。
 //   scalp 4550件/12日/4通貨 = 94.8件/日 → 約1,990件/月
 //   day   4033件/261日/4通貨 = 3.86件/日 → 約81件/月
@@ -1173,6 +1206,14 @@ function _tradeClusters(rows){
   return cl.length;
 }
 function _btExpect(mode){
+  if(mode==='gotobi'){
+    // 五十日は23年の検証（OCO 利確+50・損切り−30・9:55決済）。1R＝損切り幅
+    try{
+      var o=BT_CACHE&&BT_CACHE.gotobi_oco, pk=o&&o.pick; if(!pk) return null;
+      var v=(o.variants||[]).filter(function(x){return x.tp===pk.tp;})[0], a=v&&v.judge&&v.judge.all, sl=pk.sl||30;
+      return a?{r:a.avg_pips/sl, lo:a.ci_lo/sl, hi:a.ci_hi/sl, n:a.n}:null;
+    }catch(e){ return null; }
+  }
   try{
     var v=((BT_CACHE&&BT_CACHE.modes)||{})[mode];
     var a=v&&v.policies&&v.policies.advice;
@@ -2565,6 +2606,7 @@ async function bootRefresh(){
     try{ await entryLogFetch(true); }catch(e){}
     try{ entryLogAttach(); }catch(e){}
   }
+  try{ gotobiInfer(await loadGotobiDays()); }catch(e){}
   try{ signalInfer(await loadFwdLog()); }catch(e){}
   try{ await loadBacktest(); }catch(e){}
   try{ await loadLearnings(); renderLearnings(); }catch(e){}

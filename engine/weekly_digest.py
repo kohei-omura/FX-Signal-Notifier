@@ -56,7 +56,7 @@ def build_digest(learn, bt, news, today=None):
         modes = {}
         for t in wk:
             modes.setdefault(t.get("mode") or "不明", []).append(t["r"])
-        L = {"mtf": "上位足", "swing": "スイング", "day": "デイ", "scalp": "スキャル"}
+        L = {"mtf": "上位足", "swing": "スイング", "day": "デイ", "scalp": "スキャル", "gotobi": "五十日"}
         lines.append("  " + " ／ ".join(f"{L.get(k, k)} {len(v)}件 {sum(v):+.1f}R" for k, v in modes.items()))
     else:
         lines.append("  記録簿に先週の取引はありません（建てたらアプリの「＋追加」で登録）")

@@ -531,6 +531,8 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 @media (prefers-reduced-motion:reduce){.card{animation:none;opacity:1;transform:none}button,.btn{transition:none}}
 
 /* LINE残量チップ（ヘッダー） */
+.gbline{margin:8px 0 2px;padding:8px 11px;border-radius:11px;font-size:12px;line-height:1.7;color:#ffe2a8;
+  border:1px solid rgba(255,199,106,.45);background:rgba(255,199,106,.08)}
 .lq{display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:999px;font-size:10.5px;
   color:var(--mut);background:rgba(255,255,255,.035);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 .lq b{color:var(--ink);font-weight:600}
@@ -1021,7 +1023,7 @@ async function addPos(){const c=needCfg();if(!c)return;
     if(typeof zoneNow==='function'){ const _z=zoneNow(); pos.entry_zone=(_z&&(_z.name||_z.zone))?String(_z.name||_z.zone):(typeof _z==='object'?'':String(_z||'')); }
   }catch(e){}
   let autoNote='';
-  if($('#f_mode').value==='gotobi'){
+  if($('#f_mode').value==='gotobi'||($('#f_mode').value==='auto'&&gotobiNow()&&sym==='USD_JPY'&&side==='long')){
     // 五十日の建玉。ほかのモードの助言は出さず、OCO（五十日の決まり）と 9:55 決済だけで降りる
     const g=(S.gotobi&&S.gotobi.today)?S.gotobi:(S.gotobi_next||{});
     pos.strategy='gotobi'; pos.auto=false;
@@ -1885,6 +1887,11 @@ function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)re
 /* 介入警戒（サーバーが status.json に載せた時だけ）。ドル円が半年の高値圏にある間は、
    円が全通貨に対して一斉に買われると円クロスの買いが損切りまで一気に届く（2026-12-02 22:10 の実例）。 */
 /* 急落注意日（月初・重要指標の日。夜は一段強く）。サーバーが status.json に載せた日だけ出す。 */
+function gotobiNow(){
+  const g=S&&S.gotobi; if(!g||!g.today||g.closed) return false;
+  const j=new Date(Date.now()+9*3600e3), hm=j.getUTCHours()*60+j.getUTCMinutes();
+  return hm>=7*60&&hm<9*60+55;
+}
 function renderGotobi(){
   const el=document.getElementById('gotobiblock'); if(!el) return;
   const g=S&&S.gotobi, nx=S&&S.gotobi_next;
@@ -2275,10 +2282,24 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   var _spNow=p.spread||null;
   var _sprPips=_spNow?_spNow.pips:(SPREAD[p.symbol]!=null?SPREAD[p.symbol]:null);
   var _costYen=(_sprPips!=null)?_sprPips*PS_*_lotForCost:null;
+  // 五十日の朝のドル円は、五十日の損切り幅（30pips）とロットで測る（今のモードの幅で測ると「足の長いスタイルを」と出てしまう）
+  if(gotobiNow()&&p.symbol==='USD_JPY'&&_sprPips!=null){
+    _costR=_sprPips/(S.gotobi.stop||30);
+    if(S.gotobi.units) _costYen=_sprPips*PS_*S.gotobi.units;
+  }
   var _costBadge=(_costR!=null&&_costR>=0.15)
     ? '<div class="entry"><div class="er">⚠️ スプレッドが1リスクの<b>'+Math.round(_costR*100)+'%</b>'
       +'（この幅では勝率が上がってもコストで削られます。足の長いスタイルを検討してください）</div></div>'
     : '';
+  if(gotobiNow()&&p.symbol==='USD_JPY'&&_sprPips!=null){
+    // 五十日の取り分は平均 +2.6pips（検証のコスト0.2銭のあと）。スプレッドがその分（約2.8pips）を超えると取り分が消える
+    const _edge=(S.gotobi.avg_pips||2.6)+0.2;
+    _costBadge=_sprPips>=_edge
+      ? '<div class="entry"><div class="er">⚠️ 今のスプレッドは<b>'+_sprPips.toFixed(1)+'pips</b>。五十日の平均の取り分（約'+_edge.toFixed(1)
+        +'pips）を超えています。<b>狭まるまで待つか、今回は見送る</b></div></div>'
+      : (_sprPips>=1.0?'<div class="entry"><div class="er">🗓 今のスプレッドは'+_sprPips.toFixed(1)+'pips（五十日の平均の取り分 約'
+        +_edge.toFixed(1)+'pipsのうち、これだけ減ります）</div></div>':'');
+  }
   /* 分母はSL幅(=1R)。以前はTP幅で割っていたため、同じアプリの中で
      サーバーの cost_r（SL幅基準）と別の数字が並んでいた。 */
   var _cr=(_sprPips&&p.sl_pips)?(_sprPips/p.sl_pips*100):null;
@@ -2310,7 +2331,8 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   return`<div class="card ${_open?'':'simple'}" data-sym="${p.symbol}" data-sig="${p.signal==='買い'?'buy':(p.signal==='売り'?'sell':'none')}" style="animation-delay:${i*60}ms"><div class="row"><span class="sym">${p.symbol.replace('_','/')}</span>${sg}</div>
     ${meter}
     <div class="row" style="margin-top:8px"><span class="price">${fmt(p.bid)}</span>${_qa}</div>
-    <div class="chips"><span class="chip tp" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">TP目安 <b>+${fmt(p.tp_pips)}p</b></span><span class="chip sl" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">SL目安 <b>-${fmt(p.sl_pips)}p</b></span>${_costR!=null?`<span class="chip" title="この1往復で必ず払うスプレッド。1リスクに占める割合も併記">コスト <b>${_costYen!=null?Math.round(_costYen).toLocaleString()+'円':''}</b>${_costYen!=null?` <span style="opacity:.7">(${Math.round(_costR*100)}%)</span>`:`${Math.round(_costR*100)}%`}</span>`:''}</div>${_costBadge}
+    ${gotobiNow()&&p.symbol==='USD_JPY'?`<div class="gbline">🗓 今日は五十日：<b>8:00に買い ${S.gotobi.units?Number(S.gotobi.units).toLocaleString()+'通貨':''}</b> → 9:55に決済。「＋追加」で<b>ATRで自動</b>を選べば、五十日のTP/SLで登録されます</div>`:''}
+    <div class="chips"><span class="chip tp" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 TP':'TP目安'} <b>+${fmt(gotobiNow()&&p.symbol==='USD_JPY'&&S.gotobi.tp?S.gotobi.tp:p.tp_pips)}p</b></span><span class="chip sl" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 SL':'SL目安'} <b>-${fmt(gotobiNow()&&p.symbol==='USD_JPY'?(S.gotobi.stop||30):p.sl_pips)}p</b></span>${_costR!=null?`<span class="chip" title="この1往復で必ず払うスプレッド。1リスクに占める割合も併記">コスト <b>${_costYen!=null?Math.round(_costYen).toLocaleString()+'円':''}</b>${_costYen!=null?` <span style="opacity:.7">(${Math.round(_costR*100)}%)</span>`:`${Math.round(_costR*100)}%`}</span>`:''}</div>${_costBadge}
     ${hist5Box(p.symbol)}
     <div class="reasons" style="opacity:.75;font-size:11px">📌 TP/SLは<b>変動する目安</b>（ATR連動・更新のたび再計算）。実際に発注する価格は登録後の保有カード「発注レベル」を見てください</div>
     ${lotBox}

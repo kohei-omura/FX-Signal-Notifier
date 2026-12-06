@@ -2642,7 +2642,7 @@ def stamp_new_entries(data):
             "symbol": sym,                      # ← CSVの「銘柄名」と対応
             "side": "買" if side == "long" else "売",
             "entry": entry,                     # ← CSVの「建単価」と対応（突き合わせキー）
-            "mode": pmode,
+            "mode": "gotobi" if p.get("strategy") == "gotobi" else pmode,
             # モードの出所。position=建玉自身のモード（正しい）。
             # 2026-09-11 より前の記録は operating＝その時の運用モードを
             # そのまま書いていたもので、実際に取引したモードとは限らない。
@@ -2684,12 +2684,35 @@ def stamp_new_entries(data):
     return added
 
 
+def gotobi_window(now=None):
+    """五十日の 7:00〜9:55 JST か（この間に「ATRで自動」で建てたドル円の買いは五十日として扱う）。"""
+    now = now or datetime.datetime.now(JST)
+    return (7, 0) <= (now.hour, now.minute) < (9, 55) and is_gotobi(now.date())
+
+
+def mark_gotobi(p, plan=None):
+    """建玉を五十日として固める（TP/SL は五十日の決まり。ほかのモードの助言は出さない）。"""
+    plan = plan or gotobi_plan({})
+    p["strategy"] = "gotobi"
+    p["sl_pips"] = float(plan.get("stop") or 30)
+    if plan.get("tp"):
+        p["tp_pips"] = float(plan["tp"])
+    p["auto"] = False
+    p["auto_set"] = True
+
+
 def auto_set_levels(data):
     msgs, changed = [], False
     for p in data.get("positions", []):
         if p.get("status", "open") != "open" or not p.get("auto") or p.get("auto_set"):
             continue
         if not p.get("symbol"):
+            continue
+        if p.get("symbol") == "USD_JPY" and p.get("side", "long") == "long" and gotobi_window():
+            mark_gotobi(p)
+            changed = True
+            msgs.append(f"🗓 五十日として登録 USD/JPY 買い（建値 {p.get('entry')}）\n"
+                        f"  OCO: 指値 +{p.get('tp_pips', 0):.0f}pips / 逆指値 -{p['sl_pips']:.0f}pips・9:55に決済")
             continue
         # そのポジションのモードの足でATRを取る（デイの物差しでスイング建玉を測らない）
         with use_mode(pos_mode(p)) as m:
@@ -4348,6 +4371,27 @@ def is_gotobi(d, off=None):
     return d in G.gotobi_days(d - datetime.timedelta(days=3), d + datetime.timedelta(days=12), off)
 
 
+GOTOBI_DAYS_FILE = "gotobi_days.json"
+
+
+def ensure_gotobi_days(today=None):
+    """data/gotobi_days.json（前後2年の五十日）を、残りが60日を切ったら作り直す。ツール画面が未登録の取引の判定に使う。"""
+    import gotobi as G
+    today = today or datetime.datetime.now(JST).date()
+    path = data_path(GOTOBI_DAYS_FILE)
+    cur = read_json(path) or {}
+    try:
+        if datetime.date.fromisoformat(cur.get("to", "")) >= today + datetime.timedelta(days=60):
+            return False
+    except ValueError:
+        pass
+    a, b = datetime.date(today.year - 2, 1, 1), datetime.date(today.year + 2, 12, 31)
+    days = G.gotobi_days(a, b, _gotobi_off())
+    write_json(path, {"from": a.isoformat(), "to": b.isoformat(), "days": [d.isoformat() for d in days],
+                      "note": "五十日（5・10・15・20・25日と月末。休業日は前の営業日へ）。engine の ensure_gotobi_days が作る"})
+    return True
+
+
 def next_gotobi(today, off=None):
     """today 以降で一番近い五十日（今日が五十日なら今日）。"""
     import gotobi as G
@@ -4402,7 +4446,8 @@ def gotobi_open_message(pl):
                f"▶ 9:55に決済（成行）。逆指値は取り消す\n")
     return (f"🗓 今日は五十日（ドル円の仲値買いの日）\n"
             f"▶ 8:00に ドル円を【買い】{lot}（成行）\n"
-            f"{oco}\n"
+            f"{oco}"
+            f"▶ 8:00のスプレッドが約{(pl.get('avg_pips') or 2.6) + 0.2:.1f}pipsより広ければ、狭まるまで待つか見送る\n\n"
             f"23年の検証で勝ち確定: {avg}{wr}\n"
             f"1回の最大の損 約{pl['max_loss_yen']:,}円{pct}\n"
             f"アプリに登録する時は、決め方で「🗓 五十日」を選ぶ")
@@ -4468,6 +4513,7 @@ def main():
     try:
         _now = datetime.datetime.now(JST)
         _GOTOBI = gotobi_tick(_now, ticker, market_open)
+        ensure_gotobi_days(_now.date())
         _nd = next_gotobi(_now.date() + datetime.timedelta(days=1 if _now.hour >= 10 else 0))
         _GOTOBI_NEXT = dict(gotobi_plan(ticker), date=_nd.isoformat()) if _nd else None
     except Exception as e:

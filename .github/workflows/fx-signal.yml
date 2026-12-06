@@ -45,7 +45,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # 存在するファイルだけをaddする。entry_log.json（エントリー記録簿）は
           # 最初のポジション登録まで生成されないため、無条件addだと exit 128 で失敗する。
-          for f in data/status.json data/positions.json data/entry_log.json data/forward_close.json data/sub_signals.json data/near_miss.json data/quote_hist.json data/line_pending.json data/hold_stats.json data/signal_seen.json data/line_quota.json data/gotobi_sent.json; do
+          for f in data/status.json data/positions.json data/entry_log.json data/forward_close.json data/sub_signals.json data/near_miss.json data/quote_hist.json data/line_pending.json data/hold_stats.json data/signal_seen.json data/line_quota.json data/gotobi_sent.json data/gotobi_days.json; do
             # 消えたファイル（送り終えた line_pending.json など）も「削除」として保存する。
             # 2026-12-01 0:00〜2:20 は削除を保存できず、rebase が「未保存の変更あり」で止まり、
             # 状態が毎回巻き戻って同じ再送が5分ごとに届いた（画面も「更新停止」になった）。

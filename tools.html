@@ -37,6 +37,7 @@ th,td{text-align:right;padding:6px 5px;border-top:1px solid var(--line)}th{color
 .mb-day{color:#ffb86b;border-color:rgba(255,184,107,.5);background:rgba(255,184,107,.08)}
 .mb-swing{color:#6cb8ff;border-color:rgba(108,184,255,.5);background:rgba(108,184,255,.08)}
 .mb-mtf{color:var(--gold,#38d6f5);border-color:rgba(56,214,245,.55);background:rgba(56,214,245,.08)}
+.mb-gotobi{color:#ffc76a;border-color:rgba(255,199,106,.6);background:rgba(255,199,106,.10)}
 .mb-unk{color:var(--mut);border-color:var(--line);opacity:.8}
 .mb.mb-est{border-style:dashed}
 .mb small{font-size:8px;margin-left:3px;opacity:.8}
@@ -291,7 +292,7 @@ function notifyKey(){ try{ return String((JSON.parse(localStorage.getItem("fxnav
   <div id="edgestat" class="note"></div>
   <div class="note">補正は「全体100件以上」かつ「その区分30件以上」で、勝率の95%信頼区間が基準勝率を完全に上回る／下回る場合にだけ発生します。採用されるのは条件を満たす区分のうち<b>1つだけ</b>（最大±5pt）で、市場・時間帯・ペアを足し合わせることはありません。</div>
   <div style="margin-top:6px"><button class="bsub" style="font-size:12px;padding:7px 10px" onclick="clearEdgeProfile()">学習をリセット</button></div>
-  <div class="mblegend">目印: <span class="mb mb-mtf">上位足</span><span class="mb mb-swing">スイング</span><span class="mb mb-day">デイ</span><span class="mb mb-scalp">スキャル</span><span class="mb mb-unk">不明</span>（アプリに登録した建玉の記録簿から。未登録の取引は、同じ時刻の合図の記録から推定し、点線で表示）。取引をタップすると、エントリー時の状況を振り返れます。</div>
+  <div class="mblegend">目印: <span class="mb mb-gotobi">五十日</span><span class="mb mb-mtf">上位足</span><span class="mb mb-swing">スイング</span><span class="mb mb-day">デイ</span><span class="mb mb-scalp">スキャル</span><span class="mb mb-unk">不明</span>（アプリに登録した建玉の記録簿から。未登録の取引は、同じ時刻の合図の記録から推定し、点線で表示）。取引をタップすると、エントリー時の状況を振り返れます。</div>
   <div class="tr" id="trlist"></div>
   <div style="margin-top:8px"><span class="del" onclick="clearTrades()">全削除</span></div>
   <div class="note">端末内に保存（localStorage）。GMOの約定履歴の決済損益(円)を入れると、勝率・期待値・PF・損益曲線が出ます。</div>

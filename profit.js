@@ -556,7 +556,7 @@ function renderTradeReview(bt){
     var ys=['day','mtf','swing'].map(function(m){ var y=trSessionYear(bt,m,k); return y&&y.all?((m==='day'?'デ':m==='mtf'?'上':'ス')+_pf(y.all.avg_r,2)):''; }).filter(Boolean).join(' ');
     return _trRow(k,v,'<td style="font-size:10px;opacity:.8">'+(ys||'—')+'</td>');
   }).join('');
-  var MODE_JA={day:'デイ',mtf:'上位足',swing:'スイング',scalp:'スキャル'};
+  var MODE_JA={day:'デイ',mtf:'上位足',swing:'スイング',scalp:'スキャル',gotobi:'五十日'};
   var mmRows=Object.keys(by.month_mode||{}).sort().map(function(k){ var p=k.split(' ');
     return _trRow((+p[0].slice(5,7))+'月 '+escHtml(MODE_JA[p[1]]||p[1]||''),by.month_mode[k]); }).join('');
   // 降り方の比較（同じ取引・同じ値動き）

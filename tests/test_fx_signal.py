@@ -3611,7 +3611,10 @@ class ModeProvenanceTest(unittest.TestCase):
             js = f.read()
         self.assertIn("MODE_SRC_OK", js,
                       "出所が当てにならない取引をモード別に混ぜている")
-        self.assertIn("{position:1, recovered:1}", js)
+        self.assertIn("{position:1, recovered:1, 'gotobi-rule':1}", js)
+        m = re.search(r"var MODE_SRC_OK\s*=\s*\{([^}]*)\}", js)
+        for bad in ("signal", "operating", "snap"):
+            self.assertNotIn(bad, m.group(1), "推定や当時の画面モードを、出所が分かるものとして数えている")
         self.assertIn("x.modeSrc=e.mode_src", js, "出所を取引へ持ち回っていない")
 
 
@@ -5798,6 +5801,34 @@ class ToolsWrongLinkTest(ToolsHarness, unittest.TestCase):
         tr = [self._trade(mode="day", modeSrc="position", elSrc="entrylog")]
         got = self._node("", "signalInfer(" + json.dumps(self.FWD) + "); return loadTrades()[0];", tr)
         self.assertEqual(got["mode"], "day")
+
+
+class ToolsGotobiTest(ToolsHarness, unittest.TestCase):
+    """CSVで取り込んだ五十日の取引を、成績で「五十日」と数える（登録していなくても日付と時刻で分かる）。"""
+
+    def test_gotobi_rule_marks_only_morning_usdjpy_buys_on_gotobi_days(self):
+        T = lambda pair, side, op, cl, **kw: dict({"pair": pair, "side": side, "yen": 100, "openSrc": "gmo",
+                                                  "opened_at": op + " JST", "closed_at": cl + " JST", "ts": 0}, **kw)
+        trades = [T("USD/JPY", "買い", "2026-12-10 08:00", "2026-12-10 09:55"),            # 五十日の取引
+                  T("USD/JPY", "買い", "2026-12-09 08:00", "2026-12-09 09:55"),            # 五十日でない日
+                  T("USD/JPY", "買い", "2026-12-10 10:30", "2026-12-10 11:00"),            # 時刻が違う
+                  T("EUR/JPY", "買い", "2026-12-10 08:00", "2026-12-10 09:55"),            # 通貨が違う
+                  T("USD/JPY", "売り", "2026-12-10 08:00", "2026-12-10 09:55"),            # 売り
+                  T("USD/JPY", "買い", "2026-12-10 08:00", "2026-12-10 09:30", mode="swing", modeSrc="position")]
+        got = self._node("", "var r=gotobiInfer(['2026-12-10','2026-12-15']);"
+                             "return [r.inferred, loadTrades().map(function(x){return [x.mode||'',x.modeSrc||''];}),"
+                             " _modeBadge(loadTrades()[0])];", trades)
+        n, modes, badge = got
+        self.assertEqual(n, 1)
+        self.assertEqual(modes[0], ["gotobi", "gotobi-rule"])
+        self.assertEqual([m[0] for m in modes[1:5]], ["", "", "", ""])
+        self.assertEqual(modes[5], ["swing", "position"], "登録で分かっているモードを書き換えている")
+        self.assertIn("五十日", badge)
+
+    def test_mode_compare_counts_gotobi(self):
+        got = self._node("", "BT_CACHE={gotobi_oco:{pick:{tp:50,sl:30},variants:[{tp:50,judge:{all:{avg_pips:2.567,ci_lo:1.712,ci_hi:3.421,n:1646}}}]}};"
+                             "return _btExpect('gotobi');")
+        self.assertAlmostEqual(got["r"], 2.567 / 30, places=4)
 
 
 class ToolsLearningsTest(ToolsHarness, unittest.TestCase):
@@ -8187,6 +8218,7 @@ class GotobiNotifyTest(RunTestCase):
         self.assertIn("指値（利確）＝買った値段の50pips上（今の値段なら 155.502）", msg)
         self.assertIn("1回平均 +2.6pips・勝率59%", msg)
         self.assertIn("「🗓 五十日」を選ぶ", msg)
+        self.assertIn("スプレッドが約2.8pipsより広ければ", msg)
         self.tick(2026, 12, 10, 7, 37); self.tick(2026, 12, 10, 8, 30)
         self.assertEqual(len(self.sent), 2, "同じ日に「買い」を2回送っている／時間外に送っている")
         info = self.tick(2026, 12, 10, 9, 42)
@@ -8228,6 +8260,28 @@ class GotobiNotifyTest(RunTestCase):
         mail, line, adv = res[0], res[1], res[2]
         self.assertEqual((mail, line), ([], []), "五十日の建玉に、ほかのモードの通知を出している")
         self.assertNotIn("g1", adv)
+
+    def test_auto_registration_in_the_gotobi_morning_becomes_gotobi(self):
+        self.addCleanup(setattr, F, "gotobi_window", F.gotobi_window)
+        F.gotobi_window = lambda now=None: True
+        data = {"positions": [
+            {"id": "a", "symbol": "USD_JPY", "side": "long", "entry": 160.70, "lot": 13000, "status": "open", "auto": True},
+            {"id": "b", "symbol": "USD_JPY", "side": "short", "entry": 160.70, "lot": 1000, "status": "open", "auto": True,
+             "auto_set": True}]}
+        msgs, changed = F.auto_set_levels(data)[:2]
+        a = data["positions"][0]
+        self.assertEqual((a["strategy"], a["tp_pips"], a["sl_pips"], a["auto"]), ("gotobi", 50.0, 30.0, False))
+        self.assertTrue(changed); self.assertIn("五十日として登録", msgs[0])
+        self.assertNotIn("strategy", data["positions"][1])
+
+    def test_entry_log_records_gotobi_as_its_own_mode(self):
+        self.addCleanup(setattr, F, "ENTRY_LOG_FILE", F.ENTRY_LOG_FILE)
+        F.ENTRY_LOG_FILE = F.data_path("entry_log.json")
+        data = {"positions": [{"id": "g1", "symbol": "USD_JPY", "side": "long", "entry": 160.70, "lot": 13000,
+                               "tp_pips": 50, "sl_pips": 30, "status": "open", "strategy": "gotobi"}]}
+        self.assertEqual(F.stamp_new_entries(data), 1)
+        e = F.load_entry_log()["entries"][-1]
+        self.assertEqual((e["mode"], e["mode_src"], e["tp_pips"], e["sl_pips"]), ("gotobi", "position", 50, 30))
 
     def test_status_carries_gotobi_for_the_screen(self):
         F._GOTOBI = {"today": True, "units": 14000, "stop": 30.0}

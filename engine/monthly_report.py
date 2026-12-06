@@ -19,7 +19,7 @@ DATA = os.path.join(HERE, "..", "data")
 FONTS = ["/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", "/usr/share/fonts/truetype/ipafont-gothic/ipag.ttf",
          "/usr/share/fonts/ipa-gothic/ipag.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
          "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"]
-MODE_JA = {"scalp": "スキャル", "day": "デイ", "swing": "スイング", "mtf": "上位足フォロー"}
+MODE_JA = {"scalp": "スキャル", "day": "デイ", "swing": "スイング", "mtf": "上位足フォロー", "gotobi": "五十日"}
 SYM_JA = {"USD_JPY": "USD/JPY", "EUR_JPY": "EUR/JPY", "GBP_JPY": "GBP/JPY", "AUD_JPY": "AUD/JPY"}
 SESSIONS = ["早朝(6-9)", "東京(9-15)", "欧州(15-21)", "NY(21-6)"]
 MARK_JA = {"🔴 見送り": "赤（見送り）", "🟡 保留・検討": "黄（保留・検討）", "🟢 エントリーOK": "緑（エントリーOK）"}
