@@ -1059,7 +1059,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest", "oldtest2", "gotobi"):   # 手動で回す5年検証
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest", "oldtest2", "gotobi", "gotobi_risk"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out

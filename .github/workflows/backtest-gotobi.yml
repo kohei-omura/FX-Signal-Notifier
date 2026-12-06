@@ -6,6 +6,12 @@ name: Backtest gotobi Tokyo fix (pre-registered)
 
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        description: 'judge＝勝ち負けの判定 / risk＝損切りとロット（engine/gotobi.py の事前登録どおり）'
+        type: choice
+        options: [judge, risk]
+        default: judge
 
 permissions:
   contents: write
@@ -54,10 +60,10 @@ jobs:
           for i in 1 2 3; do
             git fetch origin "${GITHUB_REF_NAME}"
             git reset --hard "origin/${GITHUB_REF_NAME}"
-            python engine/gotobi.py
+            GOTOBI_TASK="${{ inputs.task }}" python engine/gotobi.py
             git add data/backtest.json
             if git diff --staged --quiet; then echo "no changes"; exit 0; fi
-            git commit -m "auto: gotobi Tokyo-fix validation (pre-registered) [skip ci]"
+            git commit -m "auto: gotobi Tokyo-fix ${{ inputs.task }} (pre-registered) [skip ci]"
             if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
             echo "push retry $i"; sleep 5
           done

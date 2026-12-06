@@ -6756,6 +6756,46 @@ class GotobiTest(unittest.TestCase):
         self.assertEqual(r["control"]["n"], 21 - 6)
         self.assertAlmostEqual(r["all"]["avg_pips"], 5 - 0.2)
 
+    def _src_path(self, d, path):
+        """path = [(h, m, 始値, 安値)] の1分足"""
+        J = datetime.timezone(datetime.timedelta(hours=9))
+        class S:
+            def minutes(_, sym, u):
+                out = []
+                for h, m, o, lo in path:
+                    t = datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=J)
+                    if t.astimezone(datetime.timezone.utc).date() == u:
+                        out.append((int(t.timestamp() * 1000), o, max(o, lo), lo, o, 1.0))
+                return out
+        return S()
+
+    def test_stop_fills_at_stop_or_at_a_gapped_open(self):
+        d = datetime.date(2024, 3, 5)
+        src = self._src_path(d, [(8, 0, 150.00, 150.00), (8, 30, 149.90, 149.60), (9, 55, 150.20, 150.20)])
+        x, mae = self.G.trade_with_stop(src, d, 30)
+        self.assertAlmostEqual(x, -30 - 0.2); self.assertAlmostEqual(mae, 40)
+        x2, _ = self.G.trade_with_stop(src, d, None)
+        self.assertAlmostEqual(x2, 20 - 0.2, msg="損切りなしなら 9:55 まで持つ")
+        gap = self._src_path(d, [(8, 0, 150.00, 150.00), (8, 30, 149.50, 149.40), (9, 55, 150.2, 150.2)])
+        x3, _ = self.G.trade_with_stop(gap, d, 30)
+        self.assertAlmostEqual(x3, -50 - 0.2, msg="窓を開けて下に始まった足を、損切り価格で約定させている")
+
+    def test_lot_is_capped_by_5pct_and_by_25x(self):
+        G = self.G
+        self.assertEqual(G.lot_for(30, 90143, 155.0), 14000)      # 5%=4,507円 → 15,000通貨だが25倍の上限 14,000
+        self.assertEqual(G.lot_for(50, 90143, 155.0), 9000)       # 4,507円 ÷ (50pips×0.01) = 9,014 → 9,000
+        self.assertEqual(G.lot_for(120, 90143, 155.0), 3000)
+
+    def test_choose_picks_the_most_yen_among_confirmed(self):
+        ok = {"confirmed": True, "all": {"avg_pips": 2.0}}
+        ng = {"confirmed": False, "all": {"avg_pips": 3.0}}
+        vs = [{"stop": 30, "judge": ng, "worst_loss": 30}, {"stop": 50, "judge": ok, "worst_loss": 50},
+              {"stop": 120, "judge": {"confirmed": True, "all": {"avg_pips": 2.9}}, "worst_loss": 120},
+              {"stop": None, "judge": ok, "worst_loss": 400}]
+        p = self.G.choose(vs, 90143, 155.0)
+        self.assertEqual(p["stop"], 50, "勝ち確定でない候補を選んでいる、または円の期待値で比べていない")
+        self.assertEqual(p["units"], 9000); self.assertAlmostEqual(p["yen_per_trade"], 180.0)
+
     def test_preregistered_settings(self):
         G = self.G
         self.assertEqual((G.ENTRY, G.EXIT, G.SPREAD_PIPS, G.SYM), ((8, 0), (9, 55), 0.2, "USD_JPY"))
