@@ -1,0 +1,77 @@
+name: Backtest 12-month momentum on 9 unseen pairs (pre-registered H5)
+
+# 12か月モメンタム（H3）を、まだ使っていない9通貨でまとめて1回だけ確かめる（手動で1回）。
+# 判定の決まりは engine/anomalies.py の H5（2026-12-06 に結果を見る前にコミット）。
+# 要るのは毎月1日ぶんの値段だけなので、その日の1分足だけを取る（取り切れなければ自分をもう一度起動）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: '続きを取る回数（自動で増える。手で触らない）'
+        type: string
+        default: '0'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  h5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+      - name: Fetch the month-start days for the 9 pairs
+        id: get
+        env:
+          H5_STEP: fetch
+          DUKAS_BUDGET_MIN: "300"
+        run: python engine/anomalies.py
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Not finished → start the next run to continue
+        if: always() && steps.get.outputs.remaining != '' && fromJson(steps.get.outputs.remaining) > 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ inputs.chain || '0' }}
+        run: |
+          if [ "$CHAIN" -ge 10 ]; then echo "続きの起動は10回まで。止めます"; exit 0; fi
+          gh workflow run backtest-tsmom9.yml --ref "${GITHUB_REF_NAME}" -f chain="$((CHAIN + 1))"
+          echo "残り ${{ steps.get.outputs.remaining }} 日ぶん → 続きを起動しました"
+      - name: Judge with the pre-registered rule, write backtest.json and push
+        if: steps.get.outputs.remaining != '' && fromJson(steps.get.outputs.remaining) <= 30
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            H5_STEP=judge python engine/anomalies.py
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: 12-month momentum on 9 unseen pairs (pre-registered H5) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0

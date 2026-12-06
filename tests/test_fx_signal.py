@@ -6869,6 +6869,45 @@ class AnomaliesTest(unittest.TestCase):
         self.assertLess(res["H4"]["all"]["p"], 0.05)
         self.assertGreater(res["H4"]["p_holm"], res["H4"]["all"]["p"], "4つ試したぶん厳しくしていない")
 
+    def test_h5_uses_only_unseen_pairs_and_fetches_one_day_per_month(self):
+        A = self.A
+        self.assertFalse(set(A.PAIRS5) & set(A.PAIRS), "H1〜H4で見た通貨を混ぜている")
+        off = lambda d: d.weekday() >= 5 or (d.month == 1 and d.day <= 3)
+        days = A.anchor_utc_days(off, ("EUR_USD",), datetime.date(2022, 1, 1), datetime.date(2022, 3, 31))
+        # 1/4(火)・2/1(火)・3/1(火) の 08:00 JST は前の日の 23:00 UTC
+        self.assertEqual(days, [("EUR_USD", datetime.date(2022, 1, 3)), ("EUR_USD", datetime.date(2022, 1, 31)),
+                                ("EUR_USD", datetime.date(2022, 2, 28))])
+
+    def test_h5_cost_is_2_pips_in_each_pairs_pip(self):
+        D = datetime.date
+        an = [(D(2020, 1, 1) + datetime.timedelta(days=31 * k), p) for k, p in enumerate([1.10] * 12 + [1.12, 1.14])]
+        tr = self.A.tsmom5_trades(an, "EUR_USD", 12)
+        self.assertEqual(len(tr), 1)
+        self.assertAlmostEqual(tr[0][1], (1.14 - 1.12) / 1.12 * 100 - 0.0002 / 1.12 * 100)
+
+    def test_extra_pairs_decode_with_five_digit_points(self):
+        import dukascopy as D, lzma, struct
+        raw = struct.pack(">5if", 0, 110000, 110020, 109990, 110030, 1.0)
+        rows = D.decode(lzma.compress(raw, format=lzma.FORMAT_ALONE), "EUR_USD", datetime.date(2020, 1, 2))
+        self.assertAlmostEqual(rows[0][1], 1.10000); self.assertAlmostEqual(rows[0][2], 1.10030)
+        self.assertIn("EUR_USD", D.ALL_SYMBOLS); self.assertNotIn("EUR_USD", D.SYMBOLS, "毎週の5年検証まで取りに行く")
+
+    def test_fetch_given_days_skips_saturdays_and_cached_files(self):
+        import dukascopy as D
+        root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, root, True)
+        self.addCleanup(setattr, D, "CACHE_DIR", D.CACHE_DIR); D.CACHE_DIR = root
+        have = D._path("EUR_USD", datetime.date(2020, 1, 6))
+        os.makedirs(os.path.dirname(have)); open(have, "wb").close()
+        asked = []
+        class Sess:
+            def get(self, url, timeout=None):
+                asked.append(url)
+                class R: status_code = 404; content = b""; headers = {}
+                return R()
+        D.fetch(days=[("EUR_USD", datetime.date(2020, 1, 4)), ("EUR_USD", datetime.date(2020, 1, 6)),
+                      ("EUR_USD", datetime.date(2020, 1, 7))], session=Sess(), gate=D._Gate(gap=0))
+        self.assertEqual(len(asked), 1); self.assertIn("EURUSD/2020/00/07", asked[0])
+
     def test_preregistered_settings(self):
         A = self.A
         self.assertEqual(A.HYPOTHESES, ("H1", "H2", "H3", "H4"))

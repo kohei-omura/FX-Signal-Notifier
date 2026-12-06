@@ -195,5 +195,100 @@ def main():
               f"{'勝ち確定' if r.get('confirmed') else '確定せず'}")
 
 
+# ===== H5（事前登録 2026-12-06。H1〜H4の結果を見た後だが、ここで使う9通貨のデータは一度も見ていない） =====
+#   H3（12か月モメンタム）は円の4通貨だけでは、確定まであと67年以上かかる。研究ではモメンタムは多くの通貨で
+#   まとめて効くとされるので、まだ使っていない9通貨で「まとめた平均がプラス」を1つだけ試す
+#   通貨: EUR/USD GBP/USD AUD/USD NZD/USD USD/CAD USD/CHF NZD/JPY CAD/JPY CHF/JPY
+#         （H1〜H4で使ったドル円・ユーロ円・ポンド円・豪ドル円は外す）
+#   取引・期間・価格の取り方は H3 と同じ（毎月最初の営業日 08:00 JST。12か月前より高ければ買い・安ければ売り。1か月持つ）
+#   コスト: 一律 2pips（GMOで扱いの無い通貨もあるため、多めに見る）。スワップは入れない
+#   【勝ち確定】仮説は1つなので補正なし: 同じ月の取引を1つの塊にした95%区間の下限>0・前半後半とも>0・直近5年>0
+PAIRS5 = ("EUR_USD", "GBP_USD", "AUD_USD", "NZD_USD", "USD_CAD", "USD_CHF", "NZD_JPY", "CAD_JPY", "CHF_JPY")
+COST5_PIPS = 2.0
+
+
+def pip_of(sym):
+    return 0.01 if sym.endswith("_JPY") else 0.0001
+
+
+def month_first_days(off, start=FROM, end=TO):
+    out = []
+    y, m = start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        d = datetime.date(y, m, 1)
+        while off(d):
+            d += datetime.timedelta(days=1)
+        if start <= d <= end:
+            out.append(d)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def anchor_utc_days(off, pairs=PAIRS5, start=FROM, end=TO):
+    """月初の 08:00 JST（＝前の日の 23:00 UTC）の値段に要る、UTCの日付ファイルの一覧。"""
+    days = []
+    for d in month_first_days(off, start, end):
+        u = datetime.datetime(d.year, d.month, d.day, 8, 0, tzinfo=JST).astimezone(datetime.timezone.utc).date()
+        days += [(sym, u) for sym in pairs]
+    return days
+
+
+def tsmom5_trades(anchors, sym, lookback=12):
+    out = []
+    for i in range(lookback, len(anchors) - 1):
+        d0, p0 = anchors[i]
+        past, nxt = anchors[i - lookback][1], anchors[i + 1][1]
+        side = 1 if p0 > past else (-1 if p0 < past else 0)
+        if side:
+            out.append((d0, side * (nxt - p0) / p0 * 100 - COST5_PIPS * pip_of(sym) / p0 * 100))
+    return out
+
+
+def run5(src, off, start=FROM, end=TO):
+    rows, per = [], {}
+    for sym in PAIRS5:
+        tr = tsmom5_trades(month_anchors(src, sym, off, start, end), sym)
+        rows += tr
+        per[sym] = stats(tr)
+        if per[sym].get("p") is not None:
+            per[sym]["p"] = round(per[sym]["p"], 6)
+    r = evaluate(rows, lambda d: f"{d.year}-{d.month:02d}")
+    r["confirmed"] = bool((r["all"].get("ci_lo") or 0) > 0 and (r.get("first_half") or {}).get("avg", 0) > 0
+                          and (r.get("second_half") or {}).get("avg", 0) > 0 and (r.get("recent5") or {}).get("avg", 0) > 0)
+    if r["all"].get("p") is not None:
+        r["all"]["p"] = round(r["all"]["p"], 6)
+    r["per_pair"] = per
+    return r
+
+
+def main5():
+    import dukascopy as D, gotobi as G
+    off = G.jp_bank_holiday_fn()
+    if os.environ.get("H5_STEP") == "fetch":
+        ok, fail, left = D.fetch(days=anchor_utc_days(off), workers=2,
+                                 budget_min=float(os.environ.get("DUKAS_BUDGET_MIN", "300")))
+        out = os.environ.get("GITHUB_OUTPUT")
+        if out:
+            with open(out, "a") as f:
+                f.write(f"remaining={left + fail}\n")
+        print(f"[H5] 取得 ok={ok} fail={fail} 残り={left + fail}")
+        return
+    r = run5(D.Source(), off)
+    r.update({"label": "時系列モメンタム12か月（まだ使っていない9通貨・月1回）", "pairs": list(PAIRS5),
+              "rule": "事前登録（2026-12-06）: 9通貨まとめて、同じ月を塊にした95%区間の下限>0・前半後半とも>0・直近5年>0",
+              "generated_at": datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")})
+    path = os.path.join(HERE, "..", "data", "backtest.json")
+    with open(path, encoding="utf-8") as f:
+        bt = json.load(f)
+    bt["tsmom9"] = r
+    import fx_signal as F
+    F.write_json(path, bt)
+    a = r["all"]
+    print(f"[H5] {a.get('n')}回 平均{a.get('avg')}% [{a.get('ci_lo')}〜{a.get('ci_hi')}] 塊{a.get('clusters')} "
+          f"前半{(r.get('first_half') or {}).get('avg')} 後半{(r.get('second_half') or {}).get('avg')} "
+          f"直近5年{(r.get('recent5') or {}).get('avg')} → {'勝ち確定' if r['confirmed'] else '確定せず'}")
+    print("[H5] 通貨別", {k: (v.get("n"), v.get("avg")) for k, v in r["per_pair"].items()})
+
+
 if __name__ == "__main__":
-    main()
+    main5() if os.environ.get("H5_STEP") else main()

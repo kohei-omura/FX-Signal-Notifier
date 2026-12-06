@@ -22,6 +22,12 @@ from concurrent.futures import ThreadPoolExecutor
 BASE = "https://datafeed.dukascopy.com/datafeed"
 SYMBOLS = {"USD_JPY": "USDJPY", "EUR_JPY": "EURJPY", "GBP_JPY": "GBPJPY", "AUD_JPY": "AUDJPY"}
 POINT = {"USD_JPY": 1000.0, "EUR_JPY": 1000.0, "GBP_JPY": 1000.0, "AUD_JPY": 1000.0}
+# 検証だけで使う通貨（毎週の5年検証では取らない）。円ペアは価格×1000、それ以外は×100000
+EXTRA = {"EUR_USD": "EURUSD", "GBP_USD": "GBPUSD", "AUD_USD": "AUDUSD", "NZD_USD": "NZDUSD",
+         "USD_CAD": "USDCAD", "USD_CHF": "USDCHF", "NZD_JPY": "NZDJPY", "CAD_JPY": "CADJPY", "CHF_JPY": "CHFJPY"}
+for _k, _v in EXTRA.items():
+    POINT.setdefault(_k, 1000.0 if _k.endswith("_JPY") else 100000.0)
+ALL_SYMBOLS = {**SYMBOLS, **EXTRA}
 CACHE_DIR = os.environ.get("DUKAS_CACHE", os.path.join(os.path.dirname(__file__), "..", ".dukas"))
 REFETCH_DAYS = 3            # 直近は途中までしか無いことがあるので取り直す
 INTERVAL_MIN = {"1min": 1, "5min": 5, "15min": 15, "30min": 30, "1hour": 60, "4hour": 240, "1day": 1440}
@@ -30,11 +36,11 @@ _REC = struct.Struct(">5if")
 
 
 def _path(sym, d):
-    return os.path.join(CACHE_DIR, SYMBOLS[sym], f"{d:%Y}", f"{d:%m}", f"{d:%d}.bi5")
+    return os.path.join(CACHE_DIR, ALL_SYMBOLS[sym], f"{d:%Y}", f"{d:%m}", f"{d:%d}.bi5")
 
 
 def _url(sym, d):
-    return f"{BASE}/{SYMBOLS[sym]}/{d.year:04d}/{d.month - 1:02d}/{d.day:02d}/BID_candles_min_1.bi5"
+    return f"{BASE}/{ALL_SYMBOLS[sym]}/{d.year:04d}/{d.month - 1:02d}/{d.day:02d}/BID_candles_min_1.bi5"
 
 
 def decode(raw, sym, day):
@@ -112,12 +118,17 @@ def missing_jobs(years=5, symbols=None, end=None, start=None):
 
 
 def fetch(years=5, workers=2, symbols=None, end=None, session=None, budget_min=None, sleep=time.sleep, gate=None,
-          start=None):
+          start=None, days=None):
     """足りない日だけ取る。戻り値: (取った数, 失敗した数, 残り数)
-    budget_min を過ぎたら新しく取り始めず、取れたぶんで終える（次の回で続きから取る）。"""
+    budget_min を過ぎたら新しく取り始めず、取れたぶんで終える（次の回で続きから取る）。
+    days=[(通貨, UTCの日付)] を渡すと、その日だけを取る（月1回の値段だけ要る検証など）。"""
     import requests
     s = session or requests.Session()
-    jobs, start, end = missing_jobs(years, symbols, end, start)
+    if days is not None:
+        jobs = sorted({(sym, d) for sym, d in days if d.weekday() != 5 and not os.path.exists(_path(sym, d))})
+        start = min((d for _, d in jobs), default=None); end = max((d for _, d in jobs), default=None)
+    else:
+        jobs, start, end = missing_jobs(years, symbols, end, start)
     print(f"[dukascopy] 取得 {len(jobs)} 日ぶん（{start}〜{end}）", flush=True)
     lock = threading.Lock(); stat = collections.Counter(); gate = gate or _Gate()
     deadline = time.monotonic() + budget_min * 60 if budget_min else None
@@ -188,7 +199,7 @@ class Source:
             if key in self._lru:
                 self._lru.move_to_end(key)
                 return self._lru[key]
-        p = os.path.join(self.dir, SYMBOLS[sym], f"{day:%Y}", f"{day:%m}", f"{day:%d}.bi5")
+        p = os.path.join(self.dir, ALL_SYMBOLS[sym], f"{day:%Y}", f"{day:%m}", f"{day:%d}.bi5")
         rows = []
         if os.path.exists(p):
             with open(p, "rb") as f:
