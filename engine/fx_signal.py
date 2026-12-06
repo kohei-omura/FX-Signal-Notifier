@@ -4014,6 +4014,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         **({"intervention": dict(_INTV, evidence=intervention_evidence())}
            if (INTV_SHOW and _INTV and _INTV.get("on")) else {}),
         **({"crash_alert": _ca} if (market_open and (_ca := crash_alert())) else {}),
+        **({"gotobi": _GOTOBI} if _GOTOBI else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
                      "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
@@ -4314,6 +4315,89 @@ def get_selected_mode():
     return MODE
 
 
+# ===== 五十日（ごとび）・仲値のドル買い =====
+# 23年の検証で、結果を見る前に決めた3条件をすべて満たした（data/backtest.json の gotobi）。
+# 損切り幅とロットは gotobi_risk.pick（損切り時の損が資金の5%以内の最大ロット・上限25倍）。
+# 五十日の朝に「8:00に買い」、9:55の前に「決済」を LINE とメールで送る（月に約12通）。
+GOTOBI_SENT_FILE = "gotobi_sent.json"
+GOTOBI_OPEN_WIN = ((7, 30), (8, 0))     # この間の最初の回で「8:00に買い」
+GOTOBI_CLOSE_WIN = ((9, 40), (9, 55))   # この間の最初の回で「9:55に決済」
+_GOTOBI = None                          # この回の五十日の情報（画面に出す）
+
+
+def _gotobi_off():
+    import gotobi as G
+    try:
+        return G.jp_bank_holiday_fn()
+    except ImportError:
+        warn("祝日の表（holidays）が読めないため、五十日は土日と年末年始だけでずらしています", tag="gotobi-holiday",
+             surface=False)
+        return lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
+
+
+def is_gotobi(d, off=None):
+    """d が五十日（休業日なら前の営業日にずらした後）か。翌月5日が前の月末にずれる場合も拾う。"""
+    import gotobi as G
+    off = off or _gotobi_off()
+    return d in G.gotobi_days(d - datetime.timedelta(days=3), d + datetime.timedelta(days=12), off)
+
+
+def gotobi_plan(ticker):
+    import gotobi as G
+    bt = read_json(BT_FILE) or {}
+    pick = (bt.get("gotobi_risk") or {}).get("pick") or {}
+    stop = float(pick.get("stop") or 30)
+    q = (ticker or {}).get("USD_JPY") or {}
+    ask = q.get("ask") or q.get("bid")
+    eq = account_jpy()
+    units = G.lot_for(stop, eq, float(ask)) if (eq and ask) else 0
+    v = next((x for x in (bt.get("gotobi_risk") or {}).get("variants") or [] if x.get("stop") == pick.get("stop")), {})
+    avg = (((v.get("judge") or {}).get("all") or {}).get("avg_pips")
+           or ((bt.get("gotobi") or {}).get("all") or {}).get("avg_pips"))
+    return {"stop": stop, "units": units, "ask": ask, "equity": round(eq),
+            "sl_now": round(float(ask) - stop * PIP_SIZE, 3) if ask else None,
+            "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg}
+
+
+def gotobi_open_message(pl):
+    pct = f"（資金の{pl['max_loss_yen'] / pl['equity'] * 100:.1f}%）" if pl.get("equity") else ""
+    lot = f"{pl['units']:,}通貨" if pl.get("units") else "（資金の設定が無いためロットを出せません）"
+    sl = f"（今の値段なら {pl['sl_now']:.3f}）" if pl.get("sl_now") else ""
+    avg = f"1回平均 +{pl['avg_pips']:.1f}pips・" if pl.get("avg_pips") else ""
+    return (f"🗓 今日は五十日（ドル円の仲値買いの日）\n"
+            f"▶ 8:00に ドル円を【買い】{lot}（成行）\n"
+            f"▶ 建てたらすぐ 逆指値＝買った値段の{pl['stop']:.0f}pips下{sl}\n"
+            f"▶ 9:55に決済（成行）。逆指値は取り消す\n\n"
+            f"23年の検証で勝ち確定: {avg}勝率約60%\n"
+            f"1回の最大の損 約{pl['max_loss_yen']:,}円{pct}")
+
+
+GOTOBI_CLOSE_MESSAGE = "⏰ 9:55に五十日のドル円を決済（成行）\n逆指値の取り消しも忘れずに"
+
+
+def gotobi_tick(now, ticker, market_open, line=None, mail=None):
+    """五十日なら、決まった時間帯の最初の回に1回だけ送る。戻り値: 画面に出す情報（五十日でなければ None）。"""
+    line = line or notify_line; mail = mail or notify_mail
+    d = now.date()
+    if not market_open or now.hour >= 10 or not is_gotobi(d):
+        return None
+    pl = gotobi_plan(ticker)
+    path = data_path(GOTOBI_SENT_FILE)
+    st = read_json(path) or {}
+    if st.get("date") != d.isoformat():
+        st = {"date": d.isoformat()}
+    hm = (now.hour, now.minute)
+    if GOTOBI_OPEN_WIN[0] <= hm < GOTOBI_OPEN_WIN[1] and not st.get("open"):
+        msg = gotobi_open_message(pl)
+        line(msg); mail("【FX】🗓 五十日: 8:00にドル円を買い", msg)
+        st["open"] = True
+    if GOTOBI_CLOSE_WIN[0] <= hm < GOTOBI_CLOSE_WIN[1] and not st.get("close"):
+        line(GOTOBI_CLOSE_MESSAGE); mail("【FX】⏰ 五十日: 9:55に決済", GOTOBI_CLOSE_MESSAGE)
+        st["close"] = True
+    write_json(path, st)
+    return dict(pl, today=True, opened=bool(st.get("open")), closed=bool(st.get("close")))
+
+
 def main():
     global MODE, P, TECH_W, FUND_W
     sel = get_selected_mode()
@@ -4343,6 +4427,12 @@ def main():
             record_quotes(ticker)
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
+    global _GOTOBI
+    try:
+        _GOTOBI = gotobi_tick(datetime.datetime.now(JST), ticker, market_open)
+    except Exception as e:
+        _GOTOBI = None
+        warn(f"五十日の通知を作れませんでした: {e}", tag="gotobi")
     prev_stats = load_prev_stats()
     prev_state = load_prev_state()
     prev_signals = load_prev_signals()

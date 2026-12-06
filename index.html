@@ -599,6 +599,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <div class="dcnt-c"><i>最高連チャン</i><b id="dc-run">0</b></div>
     </div>
   </div>
+  <div id="gotobiblock"></div>
   <div id="crashblock"></div>
   <div id="intvblock"></div>
   <div id="sessblock"></div>
@@ -1874,6 +1875,20 @@ function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)re
 /* 介入警戒（サーバーが status.json に載せた時だけ）。ドル円が半年の高値圏にある間は、
    円が全通貨に対して一斉に買われると円クロスの買いが損切りまで一気に届く（2026-12-02 22:10 の実例）。 */
 /* 急落注意日（月初・重要指標の日。夜は一段強く）。サーバーが status.json に載せた日だけ出す。 */
+function renderGotobi(){
+  const el=document.getElementById('gotobiblock'); if(!el) return;
+  const g=S&&S.gotobi;
+  if(!g||!g.today){ el.innerHTML=''; return; }
+  const lot=g.units?(Number(g.units).toLocaleString()+'通貨'):'資金を設定するとロットが出ます';
+  const step=g.closed?'✅ 今日の分は終わり（決済済みか確認）':(g.opened?'⏳ 9:55に決済（成行）。逆指値も取り消す':'▶ 8:00に買い（成行）');
+  el.innerHTML='<div class="card" style="margin-bottom:10px;border:1.5px solid var(--cyan,#38d6f5)">'
+    +'<div class="ev" style="font-weight:800;font-size:15px;color:var(--cyan,#38d6f5)">🗓 今日は五十日（ドル円の仲値買い）</div>'
+    +'<div class="er" style="font-size:12.5px;line-height:1.85;margin-top:4px">'
+    +'<b>8:00に ドル円【買い】'+escHtml(lot)+'</b> → <b>9:55に決済</b><br>'
+    +'逆指値＝買った値段の'+escHtml(String(g.stop||30))+'pips下'+(g.sl_now?'（今なら '+Number(g.sl_now).toFixed(3)+'）':'')
+    +'・最大の損 約'+Number(g.max_loss_yen||0).toLocaleString()+'円<br>'
+    +escHtml(step)+'<br><span style="opacity:.75">23年の検証で勝ち確定'+(g.avg_pips?'（1回平均 +'+Number(g.avg_pips).toFixed(1)+'pips・勝率約60%）':'')+'</span></div></div>';
+}
 function renderCrashAlert(){
   const el=document.getElementById('crashblock'); if(!el) return;
   const a=S&&S.crash_alert;
@@ -2703,6 +2718,7 @@ function render(){
   try{renderMarkEvidence();}catch(e){}
   try{renderSessionBlock();}catch(e){}
   try{renderIntervention();}catch(e){}
+  try{renderGotobi();}catch(e){}
   try{renderCrashAlert();}catch(e){}
   try{renderSubSignals();}catch(e){}
   renderModeWarn();

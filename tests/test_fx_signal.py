@@ -8025,6 +8025,66 @@ class LimitEntrySimTest(unittest.TestCase):
         r = self._run([(0, 0, 0), (0.25, -0.1, 0.2), (0.1, -1.7, -1.6)], side="売り")
         self.assertAlmostEqual(r["lim20"], 1.8)
 
+class GotobiNotifyTest(RunTestCase):
+    """五十日の通知（7:30〜8:00に「8:00に買い」、9:40〜9:55に「決済」）。1日に1回ずつ・ロットは5%以内の最大。"""
+    J = datetime.timezone(datetime.timedelta(hours=9))
+    TK = {"USD_JPY": {"bid": 155.000, "ask": 155.002}}
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, F, "ACCOUNT_JPY", F.ACCOUNT_JPY)
+        F.ACCOUNT_JPY = 0
+        self.addCleanup(setattr, F, "DATA_DIR", F.DATA_DIR)
+        self.addCleanup(setattr, F, "BT_FILE", F.BT_FILE)
+        F.DATA_DIR = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, F.DATA_DIR, True)
+        F.BT_FILE = F.data_path("backtest.json")
+        self.write(F.data_path("account.json"), {"equity": 90143})
+        self.write(F.BT_FILE, {"gotobi": {"all": {"avg_pips": 2.933}},
+                               "gotobi_risk": {"pick": {"stop": 30, "units": 13000},
+                                               "variants": [{"stop": 30, "judge": {"all": {"avg_pips": 2.742}}}]}})
+        self.sent = []
+
+    def tick(self, y, m, d, h, mi, market=True):
+        now = datetime.datetime(y, m, d, h, mi, tzinfo=self.J)
+        return F.gotobi_tick(now, self.TK, market, line=lambda t: self.sent.append(("line", t)),
+                             mail=lambda s, b: self.sent.append(("mail", s)))
+
+    def test_sends_open_once_then_close_once(self):
+        self.assertIsNotNone(self.tick(2026, 12, 10, 7, 32))
+        self.assertEqual([k for k, _ in self.sent], ["line", "mail"])
+        msg = self.sent[0][1]
+        self.assertIn("8:00に ドル円を【買い】14,000通貨", msg)            # 5%=4,507円→15,000 だが25倍の上限 14,000
+        self.assertIn("30pips下（今の値段なら 154.702）", msg)
+        self.assertIn("1回平均 +2.7pips", msg)
+        self.tick(2026, 12, 10, 7, 37); self.tick(2026, 12, 10, 8, 30)
+        self.assertEqual(len(self.sent), 2, "同じ日に「買い」を2回送っている／時間外に送っている")
+        info = self.tick(2026, 12, 10, 9, 42)
+        self.assertEqual(len(self.sent), 4); self.assertIn("9:55に五十日のドル円を決済", self.sent[2][1])
+        self.tick(2026, 12, 10, 9, 47)
+        self.assertEqual(len(self.sent), 4)
+        self.assertTrue(info["opened"] and info["closed"])
+
+    def test_not_gotobi_or_market_closed_sends_nothing(self):
+        self.assertIsNone(self.tick(2026, 12, 9, 7, 32))                       # 9日は五十日ではない
+        self.assertIsNone(self.tick(2026, 12, 10, 7, 32, market=False))
+        self.assertIsNone(self.tick(2026, 12, 10, 10, 5))                      # 10時以降は出さない
+        self.assertEqual(self.sent, [])
+
+    def test_weekend_gotobi_moves_to_friday_and_next_month_5th_can_land_in_this_month(self):
+        off = lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
+        self.assertTrue(F.is_gotobi(datetime.date(2026, 12, 4), off), "5日(土)→4日(金)にずらしていない")
+        self.assertFalse(F.is_gotobi(datetime.date(2026, 12, 5), off))
+        # 2025-01-05(日) → 1/3・1/2・1/1(休) → 12/31(休) → 2024-12-30
+        self.assertTrue(F.is_gotobi(datetime.date(2024, 12, 30), off))
+
+    def test_status_carries_gotobi_for_the_screen(self):
+        F._GOTOBI = {"today": True, "units": 14000, "stop": 30.0}
+        self.addCleanup(setattr, F, "_GOTOBI", None)
+        with open(os.path.join(ROOT, "engine", "fx_signal.py"), encoding="utf-8") as f:
+            self.assertIn('**({"gotobi": _GOTOBI} if _GOTOBI else {}),', f.read())
+
+
 class RiskCapTest(RunTestCase):
     """合計リスクの上限。2026-12-02 AUD/JPY 買い 23,000通貨・SL 31.8pips＝7,314円（資金91,462円の8%）が上限5%を素通りした。"""
     P0 = {"id": "a1", "symbol": "AUD_JPY", "side": "long", "entry": 107.025, "lot": 23000,

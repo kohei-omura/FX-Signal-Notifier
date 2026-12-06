@@ -35,8 +35,12 @@ LOOKBACK_MIN = 5
 
 def jp_bank_holiday_fn():
     """日本の銀行休業日（土日・祝日・12/31〜1/3）を判定する関数。holidays が無ければ止める（判定が狂うため）。"""
-    import holidays
-    jp = holidays.Japan(years=range(FROM.year, TO.year + 2))
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # 1.0 へ上げる時の案内（版は requirements で固定済み）
+        import holidays
+    today = datetime.date.today()
+    jp = holidays.Japan(years=range(FROM.year, max(TO.year, today.year) + 2))
 
     def off(d):
         return d.weekday() >= 5 or d in jp or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
