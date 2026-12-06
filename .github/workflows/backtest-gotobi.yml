@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: 'judge＝勝ち負けの判定 / risk＝損切りとロット（engine/gotobi.py の事前登録どおり）'
+        description: 'judge＝勝ち負けの判定 / risk＝損切りとロット / oco＝OCOの利確幅（engine/gotobi.py の事前登録どおり）'
         type: choice
-        options: [judge, risk]
+        options: [judge, risk, oco]
         default: judge
 
 permissions:

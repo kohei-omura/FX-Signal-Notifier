@@ -286,5 +286,70 @@ def main_risk():
     print("[逆行]", res["mae"]); print("[選んだもの]", res["pick"])
 
 
+# ===== OCO の利確（TP）幅（事前登録 2026-12-06。結果を見る前にコミット。後から変えない） =====
+#   勝ちが確定したのは「9:55 に時間で決済」。OCO で TP を置くと別のやり方になるので、改めて確かめる
+#   損切り(SL): 30pips（gotobi_risk で決定済み）。TP の候補: 10・15・20・30・50 pips
+#   TP: 買った値段（売値+スプレッド）から TP だけ上に売値が届いたら、その価格で決済（上に窓を開けて始まった足は始値で）
+#   SL: 今までと同じ（売値の安値が 入値−30pips に届いたら。下に窓なら始値）。同じ1分で両方に届いたら SL が先とみなす
+#   どちらにも届かなければ 09:55 に決済
+#   選び方: 勝ち確定の3条件を満たす候補のうち、1回あたりの平均（pips）が一番大きいもの。比べる相手は TP なし
+OCO_TPS = (10, 15, 20, 30, 50)
+OCO_SL = 30
+
+
+def trade_with_oco(src, d, tp, sl):
+    """OCO（TP・SL）＋ 9:55 決済の損益 pips（コスト後）。tp=None は TP なし。"""
+    e, x = _price_at(src, d, ENTRY), _price_at(src, d, EXIT)
+    if e is None or x is None:
+        return None
+    for t, o, h, l, *_ in _path(src, d):
+        if sl is not None and (e - l) / PIP >= sl:
+            return (min(o, e - sl * PIP) - e) / PIP - SPREAD_PIPS
+        if tp is not None and h >= e + (SPREAD_PIPS + tp) * PIP:
+            return (max(o, e + (SPREAD_PIPS + tp) * PIP) - e) / PIP - SPREAD_PIPS
+    return (x - e) / PIP - SPREAD_PIPS
+
+
+def oco_report(src, off, start=FROM, end=TO):
+    days = gotobi_days(start, end, off)
+    out = []
+    for tp in OCO_TPS + (None,):
+        rows, hit_tp = [], 0
+        for d in days:
+            r = trade_with_oco(src, d, tp, OCO_SL)
+            if r is None:
+                continue
+            rows.append((d, r))
+            hit_tp += bool(tp is not None and abs(r - tp) < 1e-6)
+        j = judge(rows)
+        out.append({"tp": tp, "sl": OCO_SL, "judge": j, "tp_hits": hit_tp})
+    cands = [v for v in out if v["tp"] is not None and v["judge"]["confirmed"]]
+    pick = max(cands, key=lambda v: v["judge"]["all"]["avg_pips"]) if cands else None
+    base = next(v for v in out if v["tp"] is None)
+    return {"variants": out, "pick": None if not pick else {
+                "tp": pick["tp"], "sl": OCO_SL, "avg_pips": pick["judge"]["all"]["avg_pips"],
+                "winrate": pick["judge"]["all"].get("winrate"), "tp_hit_rate": round(pick["tp_hits"] / max(1, pick["judge"]["all"]["n"]) * 100),
+                "vs_no_tp": round(pick["judge"]["all"]["avg_pips"] - base["judge"]["all"]["avg_pips"], 3)},
+            "rule": "事前登録（2026-12-06）: SL30固定、TP 10/15/20/30/50。勝ち確定の3条件を満たす中で平均pipsが最大のTP"}
+
+
+def main_oco():
+    import dukascopy as D
+    res = oco_report(D.Source(), jp_bank_holiday_fn())
+    res["generated_at"] = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")
+    path = os.path.join(HERE, "..", "data", "backtest.json")
+    with open(path, encoding="utf-8") as f:
+        bt = json.load(f)
+    bt["gotobi_oco"] = res
+    import fx_signal as F
+    F.write_json(path, bt)
+    for v in res["variants"]:
+        a = v["judge"]["all"]
+        print(f"[OCO TP {v['tp'] or 'なし'} / SL {v['sl']}] {a.get('avg_pips')}pips [{a.get('ci_lo')}〜{a.get('ci_hi')}] "
+              f"勝率{a.get('winrate')}% TP到達{v['tp_hits']}回 確定={v['judge']['confirmed']} "
+              f"前半{v['judge']['first_half'].get('avg_pips')} 後半{v['judge']['second_half'].get('avg_pips')} 直近5年{v['judge']['recent5'].get('avg_pips')}")
+    print("[選んだもの]", res["pick"])
+
+
 if __name__ == "__main__":
-    main_risk() if os.environ.get("GOTOBI_TASK") == "risk" else main()
+    {"risk": main_risk, "oco": main_oco}.get(os.environ.get("GOTOBI_TASK"), main)()

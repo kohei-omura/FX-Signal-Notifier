@@ -6780,6 +6780,21 @@ class GotobiTest(unittest.TestCase):
         x3, _ = self.G.trade_with_stop(gap, d, 30)
         self.assertAlmostEqual(x3, -50 - 0.2, msg="窓を開けて下に始まった足を、損切り価格で約定させている")
 
+    def test_oco_takes_profit_or_stops_or_exits_at_955(self):
+        d = datetime.date(2024, 3, 5)
+        G = self.G
+        up = self._src_path(d, [(8, 0, 150.00, 150.00), (8, 20, 150.10, 150.05), (9, 55, 150.05, 150.05)])
+        # 8:20 の足は高値が始値と同じ扱い（_src_path は high=max(o, low)）→ 150.10。TP10 は 150.00+0.002+0.10=150.102 に届かない
+        self.assertAlmostEqual(G.trade_with_oco(up, d, 10, 30), 5 - 0.2, msg="TPに届いていないのに利確にしている")
+        self.assertAlmostEqual(G.trade_with_oco(up, d, 5, 30), (150.10 - 150.00) / 0.01 - 0.2,
+                               msg="TPを越えて始まった足は始値で（指値の売りは有利な側で約定）")
+        down = self._src_path(d, [(8, 0, 150.00, 150.00), (8, 30, 149.90, 149.60), (9, 55, 150.2, 150.2)])
+        self.assertAlmostEqual(G.trade_with_oco(down, d, 20, 30), -30 - 0.2)
+        self.assertAlmostEqual(G.trade_with_oco(down, d, None, None), 20 - 0.2)
+
+    def test_oco_preregistered(self):
+        self.assertEqual((self.G.OCO_TPS, self.G.OCO_SL), ((10, 15, 20, 30, 50), 30))
+
     def test_lot_is_capped_by_5pct_and_by_25x(self):
         G = self.G
         self.assertEqual(G.lot_for(30, 90143, 155.0), 14000)      # 5%=4,507円 → 15,000通貨だが25倍の上限 14,000
