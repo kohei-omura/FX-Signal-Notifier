@@ -6682,6 +6682,86 @@ class OldPeriodTest(unittest.TestCase):
         self.assertEqual(max(asked), datetime.datetime.now(F.JST).strftime("%Y%m%d"))
 
 
+class GotobiTest(unittest.TestCase):
+    """五十日（ごとび）の仲値に向けたドル買いの検証（事前登録の判定・日付のずらし方・価格の取り方）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "engine"))
+        import gotobi as G
+        cls.G = G
+
+    @staticmethod
+    def off_with(*hol):
+        hs = set(hol)
+        return lambda d: d.weekday() >= 5 or d in hs or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
+
+    def test_gotobi_days_shift_back_over_weekends_and_holidays(self):
+        D = datetime.date
+        off = self.off_with(D(2024, 2, 23))                      # 天皇誕生日（金）
+        g = self.G.gotobi_days(D(2024, 2, 1), D(2024, 3, 31), off)
+        self.assertIn(D(2024, 2, 5), g)
+        self.assertIn(D(2024, 2, 22), g, "25日(日)→23日(祝)→22日(木) にずらしていない")
+        self.assertNotIn(D(2024, 2, 23), g)
+        self.assertIn(D(2024, 2, 29), g, "月末日を入れていない")
+        self.assertIn(D(2024, 3, 29), g, "31日(日)→29日(金) にずらしていない")
+        self.assertEqual(len(g), len(set(g)))
+        g2 = self.G.gotobi_days(D(2024, 12, 1), D(2025, 1, 10), off)
+        self.assertIn(D(2024, 12, 30), g2, "月末(12/31 銀行休業)を30日にずらしていない")
+        self.assertIn(D(2024, 12, 13), g2, "15日(日)→13日(金) にずらしていない")
+        self.assertIn(D(2024, 12, 25), g2)
+        self.assertNotIn(D(2025, 1, 3), g2)
+
+    class Src:
+        def __init__(self, px):
+            self.px = px                                          # {(date, (h, m)): 価格}
+
+        def minutes(self, sym, u):
+            out = []
+            for (d, hm), p in self.px.items():
+                t = datetime.datetime(d.year, d.month, d.day, hm[0], hm[1], tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
+                if t.astimezone(datetime.timezone.utc).date() == u:
+                    out.append((int(t.timestamp() * 1000), p, p, p, p, 1.0))
+            return out
+
+    def test_trade_buys_at_8_and_sells_at_955_after_cost(self):
+        d = datetime.date(2024, 2, 5)
+        src = self.Src({(d, (8, 0)): 150.00, (d, (9, 55)): 150.10})
+        self.assertAlmostEqual(self.G.trade(src, d), 10 - 0.2)
+        src2 = self.Src({(d, (7, 57)): 150.00, (d, (9, 52)): 149.95})   # その分が無い → 5分前までの足
+        self.assertAlmostEqual(self.G.trade(src2, d), -5 - 0.2)
+        self.assertIsNone(self.G.trade(self.Src({(d, (7, 50)): 150.0, (d, (9, 55)): 150.1}), d))
+
+    def test_judge_needs_all_three_conditions(self):
+        D = datetime.date
+        mk = lambda start, n, f: [(start + datetime.timedelta(days=7 * k), f(k)) for k in range(n)]
+        good = mk(D(2004, 1, 5), 1200, lambda k: 3.0 if k % 2 else -1.0)            # 平均 +1
+        self.assertTrue(self.G.judge(good)["confirmed"])
+        dead_now = [(d, x if d < self.G.RECENT_FROM else -1.5) for d, x in good]
+        self.assertFalse(self.G.judge(dead_now)["confirmed"], "直近5年がマイナスでも確定にしている")
+        noisy = mk(D(2004, 1, 5), 1200, lambda k: 20.3 if k % 2 else -20.0)
+        self.assertFalse(self.G.judge(noisy)["confirmed"], "95%区間が0をまたいでいるのに確定にしている")
+
+    def test_run_counts_gotobi_and_control_separately(self):
+        D = datetime.date
+        px = {}
+        d = D(2024, 3, 1)
+        while d <= D(2024, 3, 31):
+            px[(d, (8, 0))] = 150.0; px[(d, (9, 55))] = 150.05
+            d += datetime.timedelta(days=1)
+        off = self.off_with()
+        r = self.G.run(self.Src(px), off, D(2024, 3, 1), D(2024, 3, 31))
+        self.assertEqual(r["gotobi_days"], 6)                      # 5, 8(10日は日曜), 15, 20, 25, 29(31日は日曜)
+        self.assertEqual(r["all"]["n"], 6)
+        self.assertEqual(r["control"]["n"], 21 - 6)
+        self.assertAlmostEqual(r["all"]["avg_pips"], 5 - 0.2)
+
+    def test_preregistered_settings(self):
+        G = self.G
+        self.assertEqual((G.ENTRY, G.EXIT, G.SPREAD_PIPS, G.SYM), ((8, 0), (9, 55), 0.2, "USD_JPY"))
+        self.assertEqual((G.FROM, G.TO), (datetime.date(2003, 11, 28), datetime.date(2026, 11, 27)))
+
+
 class MoveCodeTest(unittest.TestCase):
     """アプリの入れ直し用の引き継ぎコード。fxnavi_ の全項目（トークン・通知キー・記録）を丸ごと運び、他は運ばない。"""
 
