@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-10T14:55:43.941Z",
+  "updated": "2026-12-10T15:05:39.629Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8730,14 +8730,26 @@
       "sl": 160.84799999999998,
       "b": 1.7976653696498055,
       "ts": 1796859664881,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 33,
       "pct": 34,
       "edgeAdj": 1,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1.1206,
+      "closed": 1796868900000,
+      "bars": 7,
+      "heldMin": 420,
+      "exit": 160.848,
+      "policies": {
+        "tp_sl": -1.1206,
+        "advice": -1.1206,
+        "advice_watch": -0.0233
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "GBP_JPY",
@@ -8750,14 +8762,26 @@
       "sl": 209.351,
       "b": 1.800453514739229,
       "ts": 1796881712917,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 17,
       "pct": 17,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "sl",
+      "R": -1.0204,
+      "closed": 1796917500000,
+      "bars": 36,
+      "heldMin": 2160,
+      "exit": 209.351,
+      "policies": {
+        "tp_sl": -1.0204,
+        "advice": -1.0204,
+        "advice_watch": 0.0907
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "EUR_JPY",
@@ -8774,6 +8798,26 @@
       "edgeOn": true,
       "rawPct": 46,
       "pct": 46,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "all"
+    },
+    {
+      "sym": "AUD_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 105.668,
+      "fill": 105.668,
+      "sp": 0.009,
+      "tp": 104.99900000000001,
+      "sl": 106.039,
+      "b": 1.803234501347709,
+      "ts": 1796915129627,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 29,
+      "pct": 29,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
