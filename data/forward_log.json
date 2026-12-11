@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-11T00:41:37.643Z",
+  "updated": "2026-12-11T03:56:36.265Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8878,14 +8878,26 @@
       "sl": 209.684,
       "b": 1.80083857442348,
       "ts": 1796918570089,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 29,
       "pct": 29,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "tp",
+      "R": 1.8008,
+      "closed": 1796944500000,
+      "bars": 25,
+      "heldMin": 1500,
+      "exit": 208.348,
+      "policies": {
+        "tp_sl": 1.7811,
+        "advice": 1.7811,
+        "advice_watch": 0.0252
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "AUD_JPY",
@@ -8898,14 +8910,66 @@
       "sl": 105.004,
       "b": 1.6028368794326242,
       "ts": 1796949687540,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 31,
       "pct": 31,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "adx40"
+      "subFilter": "adx40",
+      "result": "sl",
+      "R": -1,
+      "closed": 1796950800000,
+      "bars": 1,
+      "heldMin": 15,
+      "exit": 105.004,
+      "policies": {
+        "tp_sl": -1.0496,
+        "advice": -1.0496,
+        "advice_watch": -1.0496
+      },
+      "resolvedBy": "server"
+    },
+    {
+      "sym": "EUR_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 174.042,
+      "fill": 174.042,
+      "sp": 0.005,
+      "tp": 173.344,
+      "sl": 174.43,
+      "b": 1.7989690721649485,
+      "ts": 1796961386253,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 33,
+      "pct": 33,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "all"
+    },
+    {
+      "sym": "AUD_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 104.872,
+      "fill": 104.872,
+      "sp": 0.007,
+      "tp": 104.173,
+      "sl": 105.261,
+      "b": 1.7969151670951158,
+      "ts": 1796961386263,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 17,
+      "pct": 17,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "all"
     }
   ]
 }
