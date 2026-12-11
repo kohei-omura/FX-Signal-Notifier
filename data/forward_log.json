@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-10T15:06:22.799Z",
+  "updated": "2026-12-11T00:41:37.643Z",
   "entries": [
     {
       "sym": "GBP_JPY",
@@ -8794,14 +8794,26 @@
       "sl": 175.002,
       "b": 1.8009828009828008,
       "ts": 1796914533939,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 46,
       "pct": 46,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "tp",
+      "R": 1.801,
+      "closed": 1796944500000,
+      "bars": 30,
+      "heldMin": 1800,
+      "exit": 173.862,
+      "policies": {
+        "tp_sl": 1.7705,
+        "advice": 1.7705,
+        "advice_watch": 0.1155
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "AUD_JPY",
@@ -8814,14 +8826,26 @@
       "sl": 106.039,
       "b": 1.803234501347709,
       "ts": 1796915129627,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 29,
       "pct": 29,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "all"
+      "subFilter": "all",
+      "result": "tp",
+      "R": 1.8032,
+      "closed": 1796947200000,
+      "bars": 32,
+      "heldMin": 1920,
+      "exit": 104.999,
+      "policies": {
+        "tp_sl": 1.7757,
+        "advice": 1.7757,
+        "advice_watch": 0.0027
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "USD_JPY",
@@ -8842,6 +8866,46 @@
       "mark": "no",
       "src": "sub",
       "subFilter": "all"
+    },
+    {
+      "sym": "GBP_JPY",
+      "mode": "swing",
+      "side": "short",
+      "entry": 209.207,
+      "fill": 209.207,
+      "sp": 0.009,
+      "tp": 208.34799999999998,
+      "sl": 209.684,
+      "b": 1.80083857442348,
+      "ts": 1796918570089,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 29,
+      "pct": 29,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "all"
+    },
+    {
+      "sym": "AUD_JPY",
+      "mode": "day",
+      "side": "short",
+      "entry": 104.863,
+      "fill": 104.863,
+      "sp": 0.007,
+      "tp": 104.637,
+      "sl": 105.004,
+      "b": 1.6028368794326242,
+      "ts": 1796949687540,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 31,
+      "pct": 31,
+      "edgeAdj": 0,
+      "mark": "no",
+      "src": "sub",
+      "subFilter": "adx40"
     }
   ]
 }
