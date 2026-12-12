@@ -5,7 +5,7 @@
     "pct": 114,
     "full": true
   },
-  "generated_at": "2026-12-12 08:55 JST",
+  "generated_at": "2026-12-12 11:00 JST",
   "market_open": false,
   "mode": "mtf",
   "blackout": false,
@@ -774,7 +774,7 @@
       "hold_sl_min": 135,
       "tp_winrate": 32,
       "stats_n": 28,
-      "stats_ts": 1797029741,
+      "stats_ts": 1797040840,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1117,7 +1117,7 @@
       "hold_sl_min": 255,
       "tp_winrate": 28,
       "stats_n": 18,
-      "stats_ts": 1797029741,
+      "stats_ts": 1797040840,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1207,18 +1207,18 @@
       "symbol": "GBP_JPY",
       "bid": 208.32,
       "ask": 208.496,
-      "rsi": 42.5,
+      "rsi": 42.4,
       "adx": 15.6,
-      "ema_f": 208.393,
+      "ema_f": 208.392,
       "ema_s": 208.41,
       "atr": 0.0982,
       "tp_pips": 30.6,
       "sl_pips": 19.1,
-      "score": 0.005,
-      "tech": -0.082,
+      "score": 0.003,
+      "tech": -0.084,
       "fund": 0.5,
       "signal": null,
-      "bias": "戻り待ち RSI42.5→60以上で売り",
+      "bias": "戻り待ち RSI42.4→60以上で売り",
       "reasons": [
         "手法:様子見",
         "MACDヒスト+",
@@ -1285,7 +1285,7 @@
         208.418,
         208.433,
         208.458,
-        208.32
+        208.319
       ],
       "ema_f_series": [
         208.55,
@@ -1347,7 +1347,7 @@
         208.391,
         208.399,
         208.411,
-        208.393
+        208.392
       ],
       "ema_s_series": [
         208.572,
@@ -1464,7 +1464,7 @@
       "hold_sl_min": 172,
       "tp_winrate": 30,
       "stats_n": 20,
-      "stats_ts": 1797030341,
+      "stats_ts": 1797040840,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1540,7 +1540,7 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 17.5
+        "gap_now": 17.6
       }
     },
     {
@@ -1804,7 +1804,7 @@
       "hold_sl_min": 98,
       "tp_winrate": 33,
       "stats_n": 21,
-      "stats_ts": 1797030341,
+      "stats_ts": 1797040840,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1922,46 +1922,8 @@
   "closed_positions": [],
   "warnings": [
     {
-      "tag": "api:/ticker",
-      "msg": "API失敗 /ticker : status=5 [{'message_code': 'ERR-5201', 'message_string': 'MAINTENANCE. Please wait for a while'}]"
-    },
-    {
-      "tag": "ticker",
-      "msg": "現在値(ticker)を取得できませんでした"
-    },
-    {
-      "tag": "breaker",
-      "msg": "API連続失敗5回。以降は再試行を打ち切って早く抜ける"
-    },
-    {
-      "tag": "ohlc:AUD_JPY",
-      "msg": "AUD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:GBP_JPY",
-      "msg": "GBP_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:USD_JPY",
-      "msg": "USD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:EUR_JPY",
-      "msg": "EUR_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "mtf:1hour",
-      "msg": "EUR_JPY の1hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "mtf:4hour",
-      "msg": "EUR_JPY の4hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "skip-status",
-      "msg": "価格取得に失敗。status.jsonは更新せず前回の表示を維持する（次回再生成）"
+      "tag": "risk-cap",
+      "msg": "合計リスクが上限に達しています（5,247円 / 上限4,611円）。新規シグナルは見送ります"
     }
-  ],
-  "degraded": true,
-  "degraded_at": "2026-12-12 10:55 JST"
+  ]
 }
