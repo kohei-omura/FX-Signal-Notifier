@@ -1427,9 +1427,9 @@
       "cost_r": 0.051,
       "cost_r_base": 0.051,
       "spread": {
-        "pips": 0.9,
+        "pips": 1.2,
         "base": 0.9,
-        "mult": 1.0,
+        "mult": 1.3,
         "wide": false
       },
       "mtf": {
@@ -1450,15 +1450,6 @@
           "avg_r": 0.006,
           "ci_lo": -0.124,
           "ci_hi": 0.135
-        },
-        "rsi": {
-          "band": "押し目/戻り(35〜50)",
-          "n": 565,
-          "fast_rate": 19,
-          "mfe": 0.663,
-          "avg_r": 0.036,
-          "ci_lo": -0.062,
-          "ci_hi": 0.133
         }
       },
       "skip_reason": null,
@@ -1870,6 +1861,33 @@
       }
     }
   ],
-  "open_positions": [],
+  "open_positions": [
+    {
+      "id": "p1797469247763",
+      "symbol": "EUR_JPY",
+      "side": "short",
+      "entry": 173.028,
+      "lot": 13000.0,
+      "current": 173.042,
+      "pips": -1.4,
+      "yen": -182,
+      "tp_price": 172.562,
+      "sl_price": 173.287,
+      "adv_level": "hold",
+      "adv_label": "🟢 ホールド",
+      "adv_reason": "入った根拠が続いている（テクニカル-0.51）",
+      "mfe": 173.028,
+      "profit_atr": -0.1,
+      "mode": "swing",
+      "basis": null,
+      "basis_label": null,
+      "lock_r": null,
+      "overstay": false,
+      "oversize": false,
+      "ext": null,
+      "ext_tp": null,
+      "ext_sl": null
+    }
+  ],
   "closed_positions": []
 }
