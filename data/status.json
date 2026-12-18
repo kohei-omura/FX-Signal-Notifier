@@ -5,7 +5,7 @@
     "pct": 96,
     "full": false
   },
-  "generated_at": "2026-12-18 15:01 JST",
+  "generated_at": "2026-12-18 15:06 JST",
   "market_open": true,
   "mode": "mtf",
   "blackout": false,
@@ -506,10 +506,10 @@
     "stop": 30.0,
     "tp": 50,
     "units": 13000,
-    "ask": 160.867,
+    "ask": 160.829,
     "equity": 86776,
-    "sl_now": 160.567,
-    "tp_now": 161.367,
+    "sl_now": 160.529,
+    "tp_now": 161.329,
     "max_loss_yen": 3900,
     "avg_pips": 2.567,
     "winrate": 59,
@@ -527,24 +527,25 @@
   "pairs": [
     {
       "symbol": "USD_JPY",
-      "bid": 160.862,
-      "ask": 160.867,
-      "rsi": 33.7,
-      "adx": 35.3,
-      "ema_f": 160.967,
-      "ema_s": 161.095,
-      "atr": 0.124,
-      "tp_pips": 38.7,
-      "sl_pips": 24.2,
-      "score": -0.418,
-      "tech": -0.58,
+      "bid": 160.824,
+      "ask": 160.829,
+      "rsi": 32.3,
+      "adx": 35.4,
+      "ema_f": 160.959,
+      "ema_s": 161.092,
+      "atr": 0.1285,
+      "tp_pips": 40.1,
+      "sl_pips": 25.0,
+      "score": -0.484,
+      "tech": -0.657,
       "fund": 0.5,
       "signal": null,
-      "bias": "戻り待ち RSI33.7→60以上で売り",
+      "bias": "戻り待ち RSI32.3→60以上で売り",
       "reasons": [
-        "手法:順張りMA",
+        "手法:ブレイク",
         "EMA下(9vs21)",
-        "RSI34",
+        "MACDヒスト-",
+        "RSI32",
         "ADX35(強)"
       ],
       "closes": [
@@ -607,7 +608,7 @@
         160.89,
         160.839,
         160.896,
-        160.86
+        160.821
       ],
       "ema_f_series": [
         161.462,
@@ -669,7 +670,7 @@
         161.063,
         161.018,
         160.994,
-        160.967
+        160.959
       ],
       "ema_s_series": [
         161.582,
@@ -731,10 +732,10 @@
         161.171,
         161.141,
         161.119,
-        161.095
+        161.092
       ],
       "blackout": false,
-      "cost_r": 0.021,
+      "cost_r": 0.02,
       "cost_r_base": 0.008,
       "spread": {
         "pips": 0.5,
@@ -784,7 +785,7 @@
       "next_news": {
         "title": "BOJ Press Conference",
         "time": "15:30",
-        "in_min": 28,
+        "in_min": 23,
         "country": "JPY"
       },
       "hold_tp_min": 225,
@@ -874,25 +875,25 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 26.3
+        "gap_now": 27.7
       }
     },
     {
       "symbol": "EUR_JPY",
-      "bid": 172.689,
-      "ask": 172.694,
-      "rsi": 36.7,
-      "adx": 33.2,
-      "ema_f": 172.767,
-      "ema_s": 172.88,
-      "atr": 0.1198,
-      "tp_pips": 37.4,
-      "sl_pips": 23.4,
-      "score": -0.358,
-      "tech": -0.492,
+      "bid": 172.706,
+      "ask": 172.712,
+      "rsi": 37.0,
+      "adx": 33.3,
+      "ema_f": 172.769,
+      "ema_s": 172.881,
+      "atr": 0.1213,
+      "tp_pips": 37.8,
+      "sl_pips": 23.7,
+      "score": -0.347,
+      "tech": -0.479,
       "fund": 0.4,
       "signal": null,
-      "bias": "戻り待ち RSI36.7→60以上で売り",
+      "bias": "戻り待ち RSI37.0→60以上で売り",
       "reasons": [
         "手法:順張りMA",
         "EMA下(9vs21)",
@@ -959,7 +960,7 @@
         172.675,
         172.687,
         172.739,
-        172.69
+        172.698
       ],
       "ema_f_series": [
         172.756,
@@ -1021,7 +1022,7 @@
         172.826,
         172.799,
         172.787,
-        172.767
+        172.769
       ],
       "ema_s_series": [
         172.885,
@@ -1083,15 +1084,15 @@
         172.938,
         172.915,
         172.899,
-        172.88
+        172.881
       ],
       "blackout": false,
-      "cost_r": 0.021,
+      "cost_r": 0.025,
       "cost_r_base": 0.017,
       "spread": {
-        "pips": 0.5,
+        "pips": 0.6,
         "base": 0.5,
-        "mult": 1.0,
+        "mult": 1.2,
         "wide": false
       },
       "mtf": {
@@ -1136,7 +1137,7 @@
       "next_news": {
         "title": "BOJ Press Conference",
         "time": "15:30",
-        "in_min": 28,
+        "in_min": 23,
         "country": "JPY"
       },
       "hold_tp_min": 315,
@@ -1226,29 +1227,29 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 23.3
+        "gap_now": 23.0
       }
     },
     {
       "symbol": "GBP_JPY",
-      "bid": 205.919,
-      "ask": 205.928,
-      "rsi": 38.4,
+      "bid": 205.947,
+      "ask": 205.956,
+      "rsi": 39.4,
       "adx": 26.1,
-      "ema_f": 205.991,
-      "ema_s": 206.123,
-      "atr": 0.1522,
-      "tp_pips": 47.5,
-      "sl_pips": 29.7,
-      "score": -0.257,
-      "tech": -0.391,
+      "ema_f": 205.997,
+      "ema_s": 206.126,
+      "atr": 0.1543,
+      "tp_pips": 48.1,
+      "sl_pips": 30.1,
+      "score": -0.23,
+      "tech": -0.359,
       "fund": 0.5,
       "signal": null,
-      "bias": "戻り待ち RSI38.4→60以上で売り",
+      "bias": "戻り待ち RSI39.4→60以上で売り",
       "reasons": [
         "手法:順張りMA",
         "EMA下(9vs21)",
-        "RSI38",
+        "RSI39",
         "ADX26(強)"
       ],
       "closes": [
@@ -1311,7 +1312,7 @@
         205.856,
         205.882,
         205.974,
-        205.913
+        205.945
       ],
       "ema_f_series": [
         205.726,
@@ -1373,7 +1374,7 @@
         206.053,
         206.019,
         206.01,
-        205.991
+        205.997
       ],
       "ema_s_series": [
         206.083,
@@ -1435,7 +1436,7 @@
         206.189,
         206.161,
         206.144,
-        206.123
+        206.126
       ],
       "blackout": false,
       "cost_r": 0.03,
@@ -1488,7 +1489,7 @@
       "next_news": {
         "title": "BOJ Press Conference",
         "time": "15:30",
-        "in_min": 28,
+        "in_min": 23,
         "country": "JPY"
       },
       "hold_tp_min": 75,
@@ -1571,22 +1572,22 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 21.6
+        "gap_now": 20.6
       }
     },
     {
       "symbol": "AUD_JPY",
-      "bid": 104.062,
-      "ask": 104.069,
-      "rsi": 46.4,
-      "adx": 11.1,
-      "ema_f": 104.091,
-      "ema_s": 104.105,
-      "atr": 0.0897,
-      "tp_pips": 28.0,
-      "sl_pips": 17.5,
-      "score": -0.068,
-      "tech": -0.15,
+      "bid": 104.053,
+      "ask": 104.06,
+      "rsi": 45.8,
+      "adx": 11.6,
+      "ema_f": 104.089,
+      "ema_s": 104.104,
+      "atr": 0.0922,
+      "tp_pips": 28.8,
+      "sl_pips": 18.0,
+      "score": -0.082,
+      "tech": -0.167,
       "fund": 0.4,
       "signal": null,
       "bias": "対象外（上位足がレンジ）",
@@ -1594,7 +1595,7 @@
         "手法:様子見",
         "MACDヒスト-",
         "RSI46",
-        "ADX11(弱)"
+        "ADX12(弱)"
       ],
       "closes": [
         103.727,
@@ -1656,7 +1657,7 @@
         104.024,
         104.075,
         104.083,
-        104.061
+        104.053
       ],
       "ema_f_series": [
         103.686,
@@ -1718,7 +1719,7 @@
         104.109,
         104.102,
         104.099,
-        104.091
+        104.089
       ],
       "ema_s_series": [
         103.743,
@@ -1780,11 +1781,11 @@
         104.116,
         104.112,
         104.109,
-        104.105
+        104.104
       ],
       "blackout": false,
-      "cost_r": 0.04,
-      "cost_r_base": 0.029,
+      "cost_r": 0.039,
+      "cost_r_base": 0.028,
       "spread": {
         "pips": 0.7,
         "base": 0.7,
@@ -1833,7 +1834,7 @@
       "next_news": {
         "title": "BOJ Press Conference",
         "time": "15:30",
-        "in_min": 28,
+        "in_min": 23,
         "country": "JPY"
       },
       "hold_tp_min": 158,
@@ -1927,16 +1928,16 @@
       "side": "short",
       "entry": 161.258,
       "lot": 13000.0,
-      "current": 160.867,
-      "pips": 39.1,
-      "yen": 5083,
+      "current": 160.829,
+      "pips": 42.9,
+      "yen": 5577,
       "tp_price": 160.682,
       "sl_price": 161.578,
       "adv_level": "watch",
       "adv_label": "🟡 利確検討",
-      "adv_reason": "まもなく重要指標（BOJ Press Conference/約28分後）",
-      "mfe": 160.853,
-      "profit_atr": 2.05,
+      "adv_reason": "まもなく重要指標（BOJ Press Conference/約23分後）",
+      "mfe": 160.829,
+      "profit_atr": 2.2,
       "mode": "swing",
       "basis": null,
       "basis_label": null,
