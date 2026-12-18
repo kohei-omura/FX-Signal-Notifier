@@ -1,11 +1,11 @@
 {
   "risk": {
-    "open_yen": 3835,
+    "open_yen": 4160,
     "cap_yen": 4339,
-    "pct": 88,
+    "pct": 96,
     "full": false
   },
-  "generated_at": "2026-12-18 12:00 JST",
+  "generated_at": "2026-12-18 12:05 JST",
   "market_open": true,
   "mode": "mtf",
   "blackout": false,
@@ -506,10 +506,10 @@
     "stop": 30.0,
     "tp": 50,
     "units": 13000,
-    "ask": 161.339,
+    "ask": 161.217,
     "equity": 86776,
-    "sl_now": 161.039,
-    "tp_now": 161.839,
+    "sl_now": 160.917,
+    "tp_now": 161.717,
     "max_loss_yen": 3900,
     "avg_pips": 2.567,
     "winrate": 59,
@@ -527,24 +527,24 @@
   "pairs": [
     {
       "symbol": "USD_JPY",
-      "bid": 161.334,
-      "ask": 161.339,
-      "rsi": 47.6,
+      "bid": 161.212,
+      "ask": 161.217,
+      "rsi": 41.5,
       "adx": 24.5,
-      "ema_f": 161.28,
-      "ema_s": 161.346,
-      "atr": 0.1078,
-      "tp_pips": 33.6,
-      "sl_pips": 21.0,
-      "score": -0.07,
-      "tech": -0.171,
+      "ema_f": 161.256,
+      "ema_s": 161.334,
+      "atr": 0.1167,
+      "tp_pips": 36.4,
+      "sl_pips": 22.8,
+      "score": -0.185,
+      "tech": -0.305,
       "fund": 0.5,
       "signal": null,
       "bias": "対象外（上位足がレンジ）",
       "reasons": [
         "手法:様子見",
         "EMA下(9vs21)",
-        "RSI48",
+        "RSI42",
         "ADX24(弱)"
       ],
       "closes": [
@@ -607,7 +607,7 @@
         161.17,
         161.079,
         161.341,
-        161.334
+        161.212
       ],
       "ema_f_series": [
         161.914,
@@ -669,7 +669,7 @@
         161.29,
         161.248,
         161.266,
-        161.28
+        161.256
       ],
       "ema_s_series": [
         161.969,
@@ -731,11 +731,11 @@
         161.374,
         161.347,
         161.347,
-        161.346
+        161.334
       ],
       "blackout": false,
-      "cost_r": 0.024,
-      "cost_r_base": 0.01,
+      "cost_r": 0.022,
+      "cost_r_base": 0.009,
       "spread": {
         "pips": 0.5,
         "base": 0.5,
@@ -752,6 +752,15 @@
         "bars": 4,
         "bar_min": 15,
         "need_r": 1.0,
+        "stretch": {
+          "band": "逆張り(-0.3ATR〜)",
+          "n": 713,
+          "fast_rate": 21,
+          "mfe": 0.674,
+          "avg_r": 0.038,
+          "ci_lo": -0.049,
+          "ci_hi": 0.125
+        },
         "adx": {
           "band": "弱(20〜25)",
           "n": 186,
@@ -775,7 +784,7 @@
       "next_news": {
         "title": "BOJ Policy Rate",
         "time": "12:30",
-        "in_min": 29,
+        "in_min": 24,
         "country": "JPY"
       },
       "hold_tp_min": 225,
@@ -866,24 +875,25 @@
     },
     {
       "symbol": "EUR_JPY",
-      "bid": 173.136,
-      "ask": 173.141,
-      "rsi": 50.3,
+      "bid": 173.032,
+      "ask": 173.037,
+      "rsi": 44.8,
       "adx": 22.0,
-      "ema_f": 173.091,
-      "ema_s": 173.128,
-      "atr": 0.1099,
-      "tp_pips": 34.3,
-      "sl_pips": 21.4,
-      "score": -0.04,
-      "tech": -0.118,
+      "ema_f": 173.07,
+      "ema_s": 173.119,
+      "atr": 0.1176,
+      "tp_pips": 36.7,
+      "sl_pips": 22.9,
+      "score": -0.156,
+      "tech": -0.254,
       "fund": 0.4,
       "signal": null,
       "bias": "対象外（上位足がレンジ）",
       "reasons": [
         "手法:様子見",
         "EMA下(9vs21)",
-        "RSI50",
+        "MACDヒスト-",
+        "RSI45",
         "ADX22(弱)"
       ],
       "closes": [
@@ -946,7 +956,7 @@
         172.999,
         172.868,
         173.137,
-        173.136
+        173.03
       ],
       "ema_f_series": [
         173.257,
@@ -1008,7 +1018,7 @@
         173.115,
         173.066,
         173.08,
-        173.091
+        173.07
       ],
       "ema_s_series": [
         173.254,
@@ -1070,11 +1080,11 @@
         173.153,
         173.127,
         173.128,
-        173.128
+        173.119
       ],
       "blackout": false,
-      "cost_r": 0.023,
-      "cost_r_base": 0.019,
+      "cost_r": 0.022,
+      "cost_r_base": 0.017,
       "spread": {
         "pips": 0.5,
         "base": 0.5,
@@ -1091,6 +1101,15 @@
         "bars": 4,
         "bar_min": 15,
         "need_r": 1.0,
+        "stretch": {
+          "band": "逆張り(-0.3ATR〜)",
+          "n": 713,
+          "fast_rate": 21,
+          "mfe": 0.674,
+          "avg_r": 0.038,
+          "ci_lo": -0.049,
+          "ci_hi": 0.125
+        },
         "adx": {
           "band": "弱(20〜25)",
           "n": 186,
@@ -1099,13 +1118,22 @@
           "avg_r": 0.119,
           "ci_lo": -0.05,
           "ci_hi": 0.289
+        },
+        "rsi": {
+          "band": "押し目/戻り(35〜50)",
+          "n": 566,
+          "fast_rate": 20,
+          "mfe": 0.667,
+          "avg_r": 0.039,
+          "ci_lo": -0.058,
+          "ci_hi": 0.137
         }
       },
       "skip_reason": null,
       "next_news": {
         "title": "BOJ Policy Rate",
         "time": "12:30",
-        "in_min": 29,
+        "in_min": 24,
         "country": "JPY"
       },
       "hold_tp_min": 278,
@@ -1200,24 +1228,24 @@
     },
     {
       "symbol": "GBP_JPY",
-      "bid": 206.452,
-      "ask": 206.461,
-      "rsi": 51.5,
+      "bid": 206.335,
+      "ask": 206.344,
+      "rsi": 46.0,
       "adx": 16.5,
-      "ema_f": 206.377,
-      "ema_s": 206.417,
-      "atr": 0.1387,
-      "tp_pips": 43.3,
-      "sl_pips": 27.0,
-      "score": 0.037,
-      "tech": -0.045,
+      "ema_f": 206.352,
+      "ema_s": 206.405,
+      "atr": 0.1475,
+      "tp_pips": 46.0,
+      "sl_pips": 28.8,
+      "score": -0.08,
+      "tech": -0.183,
       "fund": 0.5,
       "signal": null,
       "bias": "対象外（上位足がレンジ）",
       "reasons": [
         "手法:様子見",
         "EMA下(9vs21)",
-        "RSI52",
+        "RSI46",
         "ADX16(弱)"
       ],
       "closes": [
@@ -1280,7 +1308,7 @@
         206.29,
         206.114,
         206.449,
-        206.452
+        206.326
       ],
       "ema_f_series": [
         206.759,
@@ -1342,7 +1370,7 @@
         206.391,
         206.336,
         206.358,
-        206.377
+        206.352
       ],
       "ema_s_series": [
         206.895,
@@ -1404,11 +1432,11 @@
         206.439,
         206.409,
         206.413,
-        206.417
+        206.405
       ],
       "blackout": false,
-      "cost_r": 0.033,
-      "cost_r_base": 0.033,
+      "cost_r": 0.031,
+      "cost_r_base": 0.031,
       "spread": {
         "pips": 0.9,
         "base": 0.9,
@@ -1433,13 +1461,22 @@
           "avg_r": 0.02,
           "ci_lo": -0.109,
           "ci_hi": 0.149
+        },
+        "rsi": {
+          "band": "押し目/戻り(35〜50)",
+          "n": 566,
+          "fast_rate": 20,
+          "mfe": 0.667,
+          "avg_r": 0.039,
+          "ci_lo": -0.058,
+          "ci_hi": 0.137
         }
       },
       "skip_reason": null,
       "next_news": {
         "title": "BOJ Policy Rate",
         "time": "12:30",
-        "in_min": 29,
+        "in_min": 24,
         "country": "JPY"
       },
       "hold_tp_min": 75,
@@ -1527,17 +1564,17 @@
     },
     {
       "symbol": "AUD_JPY",
-      "bid": 104.3,
-      "ask": 104.307,
-      "rsi": 65.5,
+      "bid": 104.226,
+      "ask": 104.233,
+      "rsi": 58.6,
       "adx": 14.5,
-      "ema_f": 104.175,
-      "ema_s": 104.134,
-      "atr": 0.0871,
-      "tp_pips": 27.2,
-      "sl_pips": 17.0,
-      "score": 0.359,
-      "tech": 0.352,
+      "ema_f": 104.16,
+      "ema_s": 104.127,
+      "atr": 0.0925,
+      "tp_pips": 28.9,
+      "sl_pips": 18.0,
+      "score": 0.288,
+      "tech": 0.268,
       "fund": 0.4,
       "signal": null,
       "bias": "対象外（上位足がレンジ）",
@@ -1545,7 +1582,7 @@
         "手法:レンジ逆張り",
         "EMA上(9vs21)",
         "MACDヒスト+",
-        "RSI65",
+        "RSI59",
         "ADX15(弱)"
       ],
       "closes": [
@@ -1608,7 +1645,7 @@
         104.139,
         104.078,
         104.3,
-        104.3
+        104.226
       ],
       "ema_f_series": [
         103.915,
@@ -1670,7 +1707,7 @@
         104.112,
         104.105,
         104.144,
-        104.175
+        104.16
       ],
       "ema_s_series": [
         103.892,
@@ -1732,11 +1769,11 @@
         104.101,
         104.099,
         104.117,
-        104.134
+        104.127
       ],
       "blackout": false,
-      "cost_r": 0.041,
-      "cost_r_base": 0.029,
+      "cost_r": 0.039,
+      "cost_r_base": 0.028,
       "spread": {
         "pips": 0.7,
         "base": 0.7,
@@ -1767,7 +1804,7 @@
       "next_news": {
         "title": "BOJ Policy Rate",
         "time": "12:30",
-        "in_min": 29,
+        "in_min": 24,
         "country": "JPY"
       },
       "hold_tp_min": 158,
@@ -1856,25 +1893,25 @@
   ],
   "open_positions": [
     {
-      "id": "p1797557015816",
+      "id": "p1797563104943",
       "symbol": "USD_JPY",
       "side": "short",
-      "entry": 161.316,
+      "entry": 161.258,
       "lot": 13000.0,
-      "current": 161.339,
-      "pips": -2.3,
-      "yen": -299,
-      "tp_price": 160.784,
-      "sl_price": 161.611,
+      "current": 161.217,
+      "pips": 4.1,
+      "yen": 533,
+      "tp_price": 160.682,
+      "sl_price": 161.578,
       "adv_level": "watch",
       "adv_label": "🟡 利確検討",
-      "adv_reason": "まもなく重要指標（BOJ Policy Rate/約29分後）",
-      "mfe": 161.058,
-      "profit_atr": -0.13,
+      "adv_reason": "まもなく重要指標（BOJ Policy Rate/約24分後）",
+      "mfe": 161.217,
+      "profit_atr": 0.23,
       "mode": "swing",
       "basis": null,
       "basis_label": null,
-      "lock_r": 0.0,
+      "lock_r": null,
       "overstay": false,
       "oversize": false,
       "ext": null,
