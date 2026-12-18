@@ -8197,6 +8197,8 @@ class MarginRatioTest(RunTestCase):
 
     def setUp(self):
         super().setUp()
+        self.addCleanup(setattr, F, "_MARGIN", F._MARGIN)
+        F._MARGIN = None                      # ほかのテストの main() が残した維持率を使わない
         self.addCleanup(setattr, F, "ACCOUNT_JPY", F.ACCOUNT_JPY)
         F.ACCOUNT_JPY = 0
         self.addCleanup(setattr, F, "DATA_DIR", F.DATA_DIR)
@@ -8272,6 +8274,8 @@ class GotobiNotifyTest(RunTestCase):
 
     def setUp(self):
         super().setUp()
+        self.addCleanup(setattr, F, "_MARGIN", F._MARGIN)
+        F._MARGIN = None                      # ほかのテストの main() が残した維持率を使わない
         self.addCleanup(setattr, F, "ACCOUNT_JPY", F.ACCOUNT_JPY)
         F.ACCOUNT_JPY = 0
         self.addCleanup(setattr, F, "DATA_DIR", F.DATA_DIR)
