@@ -71,3 +71,9 @@ a.back{background:rgba(9,17,32,.72)!important;border-color:rgba(56,214,245,.2)!i
 /* 文字が背景に負けないように */
 .note,.reasons,.mut{color:var(--mut)}
 @media (prefers-reduced-motion:reduce){.card::after{display:none}}
+
+/* 狭いスマホでは右下のツールボタンを小さくし、カードの文字にかぶりにくくする */
+@media (max-width:430px){
+  .fab{padding:8px 13px!important;font-size:12px!important;gap:4px;bottom:calc(14px + env(safe-area-inset-bottom))!important;
+    right:calc(10px + env(safe-area-inset-right))!important;opacity:.94}
+}

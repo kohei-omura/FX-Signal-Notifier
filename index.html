@@ -2230,7 +2230,7 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
         lotBox=`<div class="entry"><div class="er">💴 推奨数量 <b>${L.units.toLocaleString()}通貨</b> ／ 最大 <b style="color:var(--gold)">${L.maxUnits.toLocaleString()}通貨</b>（${reason==='証拠金上限'?'維持率'+MARGIN_SAFE_PCT+'%':reason}基準 ／ 必要証拠金¥${Math.round(L.marginPer1000)}/千通貨 ／ リスク¥${Math.round(L.riskYen)}=資金${RISK.risk}% ／ SL ${fmt(p.sl_pips)}p）`
           +`<br><span style="font-size:11px;opacity:.8">最大＝証拠金維持率${MARGIN_SAFE_PCT}%を保てる数（リスク¥${Math.round(L.maxRiskYen).toLocaleString()}=資金${L.maxRiskPct.toFixed(1)}%）。`
           +`25倍いっぱいの${isFinite(L.hardUnits)?L.hardUnits.toLocaleString():'—'}通貨は維持率100%＝<b>追証ライン</b>で、夜をまたぐと少しの逆行で追証になります</span></div></div>`;
-      }else{const why=L.marginUnits<1000?`証拠金の空き不足（1,000通貨に¥${Math.round(L.marginPer1000)}必要・空き¥${Math.round(Math.max(0,L.pool.free))}／Carry Navi使用¥${Math.round(L.pool.mCa)}）`:`リスク過大（最小1,000通貨で実リスク¥${Math.round(L.minRisk)}=資金${L.minPct.toFixed(1)}%）`;
+      }else{const why=L.marginUnits<1000?`証拠金の空き不足（維持率${MARGIN_SAFE_PCT}%を保ったまま1,000通貨を足せません${L.pool.rate!=null?'・今の維持率'+Math.round(L.pool.rate)+'%':''}／1,000通貨に¥${Math.round(L.marginPer1000)}必要／Carry Navi使用¥${Math.round(L.pool.mCa)}）`:`リスク過大（最小1,000通貨で実リスク¥${Math.round(L.minRisk)}=資金${L.minPct.toFixed(1)}%）`;
         lotBox=`<div class="entry down"><div class="er">💴 推奨: <b>見送り</b> — ${why}</div></div>`;}
     }}
   // 機能C/D/B 表示行
