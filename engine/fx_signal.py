@@ -3800,7 +3800,7 @@ def oversize_message(p, info, side, mode, equity):
 LEVERAGE = 25
 MARGIN_SAFE_PCT = 150      # 画面で警告する線（推奨の「最大」もこの維持率を保てる数）
 MARGIN_ALERT_PCT = 120     # LINE・メールで知らせる線（金曜の夜〜週末は MARGIN_SAFE_PCT で知らせる）
-MARGIN_SENT_FILE = "margin_alert.json"
+MARGIN_SENT_FILE = data_path("margin_alert.json")
 
 
 def margin_status(data, ticker, equity=None):
@@ -3863,7 +3863,7 @@ def margin_tick(data, ticker, market_open, now=None, line=None, mail=None):
     if ms["pct"] >= line_at:
         return ms
     key = ",".join(sorted(str(r["id"]) for r in ms["rows"])) + ("|w" if weekend else "")
-    path = data_path(MARGIN_SENT_FILE)
+    path = MARGIN_SENT_FILE
     st = read_json(path) or {}
     day = (now - datetime.timedelta(hours=7)).date().isoformat()      # NYクローズ（朝7時）で日を区切る
     if st.get("day") == day and key in (st.get("keys") or []):
@@ -4433,7 +4433,7 @@ def get_selected_mode():
 # 23年の検証で、結果を見る前に決めた3条件をすべて満たした（data/backtest.json の gotobi）。
 # 損切り幅とロットは gotobi_risk.pick（損切り時の損が資金の5%以内の最大ロット・上限25倍）。
 # 五十日の朝に「8:00に買い」、9:55の前に「決済」を LINE とメールで送る（月に約12通）。
-GOTOBI_SENT_FILE = "gotobi_sent.json"
+GOTOBI_SENT_FILE = data_path("gotobi_sent.json")
 GOTOBI_OPEN_WIN = ((7, 30), (8, 0))     # この間の最初の回で「8:00に買い」
 GOTOBI_CLOSE_WIN = ((9, 40), (9, 55))   # この間の最初の回で「9:55に決済」
 _GOTOBI = None                          # この回の五十日の情報（画面に出す）
@@ -4458,14 +4458,14 @@ def is_gotobi(d, off=None):
     return d in G.gotobi_days(d - datetime.timedelta(days=3), d + datetime.timedelta(days=12), off)
 
 
-GOTOBI_DAYS_FILE = "gotobi_days.json"
+GOTOBI_DAYS_FILE = data_path("gotobi_days.json")
 
 
 def ensure_gotobi_days(today=None):
     """data/gotobi_days.json（前後2年の五十日）を、残りが60日を切ったら作り直す。ツール画面が未登録の取引の判定に使う。"""
     import gotobi as G
     today = today or datetime.datetime.now(JST).date()
-    path = data_path(GOTOBI_DAYS_FILE)
+    path = GOTOBI_DAYS_FILE
     cur = read_json(path) or {}
     try:
         if datetime.date.fromisoformat(cur.get("to", "")) >= today + datetime.timedelta(days=60):
@@ -4556,7 +4556,7 @@ def gotobi_tick(now, ticker, market_open, line=None, mail=None):
     if not market_open or now.hour >= 10 or not is_gotobi(d):
         return None
     pl = gotobi_plan(ticker)
-    path = data_path(GOTOBI_SENT_FILE)
+    path = GOTOBI_SENT_FILE
     st = read_json(path) or {}
     if st.get("date") != d.isoformat():
         st = {"date": d.isoformat()}

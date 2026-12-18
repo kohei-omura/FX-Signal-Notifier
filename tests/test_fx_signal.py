@@ -93,7 +93,8 @@ class RunTestCase(unittest.TestCase):
         # リポジトリの data/ を読み書きしてしまう（テストが実データを壊す）。
         # 差し替える前に元を保存する（後だと差し替えた方を戻してしまう）。
         for _n in ("FWD_LOG_FILE", "FWD_CLOSE_FILE", "SUB_STATE_FILE", "NEAR_FILE",
-                   "QUOTE_FILE", "LINE_PENDING_FILE", "HOLD_FILE", "SEEN_FILE", "_SEEN", "LINE_QUOTA_FILE"):
+                   "QUOTE_FILE", "LINE_PENDING_FILE", "HOLD_FILE", "SEEN_FILE", "_SEEN", "LINE_QUOTA_FILE",
+                   "GOTOBI_SENT_FILE", "GOTOBI_DAYS_FILE", "MARGIN_SENT_FILE"):
             self.addCleanup(setattr, F, _n, getattr(F, _n))
         F.FWD_LOG_FILE = p("forward_log.json")
         F.FWD_CLOSE_FILE = p("forward_close.json")
@@ -104,6 +105,8 @@ class RunTestCase(unittest.TestCase):
         F.HOLD_FILE = p("hold_stats.json")
         F.SEEN_FILE = p("signal_seen.json"); F._SEEN = None
         F.LINE_QUOTA_FILE = p("line_quota.json")
+        F.GOTOBI_SENT_FILE = p("gotobi_sent.json"); F.GOTOBI_DAYS_FILE = p("gotobi_days.json")
+        F.MARGIN_SENT_FILE = p("margin_alert.json")
         # 5年検証は実データ(backtest.json)に依存させない。使うテストだけが入れる。
         self.addCleanup(setattr, F, "_HIST5", F._HIST5); F._HIST5 = {}
         self.addCleanup(setattr, F, "_QUOTES", None)
