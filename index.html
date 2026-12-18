@@ -1046,6 +1046,12 @@ async function addPos(){const c=needCfg();if(!c)return;
       autoNote=`（${MODE_LABEL[S.mode]||S.mode} 発注レベル固定: TP ${_tpP} / SL ${_slP}）`;
     }else{pos.auto=true;autoNote='（TP/SLは次回サーバー更新時に自動設定）';}
   }
+  try{ const PL=pool(), need=PL.used+lot*entry/(RISK.lev||25), rate=need>0?(PL.eq+PL.plFx+PL.plCa)/need*100:null;
+    // 五十日は 9:55 に決済するので、NYクローズの追証判定をまたがない（ロットは五十日の決まりで別に計算）
+    if(pos.strategy!=='gotobi'&&PL.eq&&rate!=null&&rate<MARGIN_SAFE_PCT)
+      alert('⚠️ この建玉を足すと、証拠金維持率は約'+Math.round(rate)+'%になります。\n'
+        +'100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）です。\n'
+        +'夜をまたぐなら、一部を決済して維持率'+MARGIN_SAFE_PCT+'%以上にしてください。'); }catch(e){}
   POS_BUSY=true;
   try{toast('保存中…');const{data,sha}=await ghGet(c);data.positions=data.positions||[];data.positions.push(pos);
     /* [skip ci] を付けない。ワークフローは data/positions.json の push で
@@ -2221,8 +2227,9 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   if(p.sl_pips){const L=recLot(p.sl_pips,p.bid);
     if(L){
       if(L.units>=1000){const reason=L.bind==='margin'?'証拠金上限':'リスク上限';
-        lotBox=`<div class="entry"><div class="er">💴 推奨数量 <b>${L.units.toLocaleString()}通貨</b> ／ 最大 <b style="color:var(--gold)">${L.maxUnits.toLocaleString()}通貨</b>（${reason==='証拠金上限'?'証拠金の空き':reason}基準 ／ 必要証拠金¥${Math.round(L.marginPer1000)}/千通貨 ／ リスク¥${Math.round(L.riskYen)}=資金${RISK.risk}% ／ SL ${fmt(p.sl_pips)}p）`
-          +`<br><span style="font-size:11px;opacity:.8">最大＝共通資金の空き¥${Math.round(Math.max(0,L.pool.free)).toLocaleString()}いっぱい（リスク¥${Math.round(L.maxRiskYen).toLocaleString()}=資金${L.maxRiskPct.toFixed(1)}%・ロスカットに近づくため上限の目安）</span></div></div>`;
+        lotBox=`<div class="entry"><div class="er">💴 推奨数量 <b>${L.units.toLocaleString()}通貨</b> ／ 最大 <b style="color:var(--gold)">${L.maxUnits.toLocaleString()}通貨</b>（${reason==='証拠金上限'?'維持率'+MARGIN_SAFE_PCT+'%':reason}基準 ／ 必要証拠金¥${Math.round(L.marginPer1000)}/千通貨 ／ リスク¥${Math.round(L.riskYen)}=資金${RISK.risk}% ／ SL ${fmt(p.sl_pips)}p）`
+          +`<br><span style="font-size:11px;opacity:.8">最大＝証拠金維持率${MARGIN_SAFE_PCT}%を保てる数（リスク¥${Math.round(L.maxRiskYen).toLocaleString()}=資金${L.maxRiskPct.toFixed(1)}%）。`
+          +`25倍いっぱいの${isFinite(L.hardUnits)?L.hardUnits.toLocaleString():'—'}通貨は維持率100%＝<b>追証ライン</b>で、夜をまたぐと少しの逆行で追証になります</span></div></div>`;
       }else{const why=L.marginUnits<1000?`証拠金の空き不足（1,000通貨に¥${Math.round(L.marginPer1000)}必要・空き¥${Math.round(Math.max(0,L.pool.free))}／Carry Navi使用¥${Math.round(L.pool.mCa)}）`:`リスク過大（最小1,000通貨で実リスク¥${Math.round(L.minRisk)}=資金${L.minPct.toFixed(1)}%）`;
         lotBox=`<div class="entry down"><div class="er">💴 推奨: <b>見送り</b> — ${why}</div></div>`;}
     }}
@@ -3499,12 +3506,18 @@ function setRisk(){const cap=Math.max(0,parseFloat(($('#r_cap')||{}).value)||0),
   if(eqChanged)publishAccount();
   render();}
 // 必要証拠金(1,000通貨)=価格×1000÷レバ。推奨=リスク上限と証拠金上限の小さい方・1,000通貨刻み
+const MARGIN_SAFE_PCT=150;   // 推奨・最大は、この維持率を保てる数まで
 function recLot(slPips,price){if(!slPips||slPips<=0||!RISK.cap||!price)return null;
   const riskYen=RISK.cap*RISK.risk/100,riskUnits=riskYen/(slPips*PS_);
   // 証拠金はCarry Naviと共通。両アプリの保有が使っている分を差し引いた「空き」までしか持てない
-  const PL=pool(),marginPer1000=price*1000/(RISK.lev||25),maxLots=marginPer1000>0?Math.floor(Math.max(0,PL.free)/marginPer1000):Infinity,marginUnits=maxLots*1000;
+  // 「最大」は証拠金維持率 MARGIN_SAFE_PCT% を保てる数。25倍いっぱい（維持率100%＝GMOの追証ライン）まで持つと、
+  // 少し逆に動いただけで夜のNYクローズの判定で追証になる（2026-12-12 GBP/JPY 11,000通貨で実際に起きた）
+  const PL=pool(),marginPer1000=price*1000/(RISK.lev||25),
+        safeFree=(PL.eq+PL.plFx+PL.plCa)/(MARGIN_SAFE_PCT/100)-PL.used,
+        maxLots=marginPer1000>0?Math.floor(Math.max(0,safeFree)/marginPer1000):Infinity,marginUnits=maxLots*1000,
+        hardUnits=marginPer1000>0?Math.floor(Math.max(0,PL.free)/marginPer1000)*1000:Infinity;
   const units=Math.floor(Math.min(riskUnits,marginUnits)/1000)*1000,minRisk=1000*slPips*PS_;
-  return{units,riskUnits,marginUnits,maxUnits:marginUnits,pool:PL,marginPer1000,riskYen,minRisk,minPct:RISK.cap?minRisk/RISK.cap*100:0,bind:riskUnits<=marginUnits?'risk':'margin',
+  return{units,riskUnits,marginUnits,maxUnits:marginUnits,hardUnits,pool:PL,marginPer1000,riskYen,minRisk,minPct:RISK.cap?minRisk/RISK.cap*100:0,bind:riskUnits<=marginUnits?'risk':'margin',
     maxRiskYen:marginUnits*slPips*PS_,maxRiskPct:RISK.cap?marginUnits*slPips*PS_/RISK.cap*100:0};}
 const cl=(x,lo=-1,hi=1)=>Math.max(lo,Math.min(hi,x)),r3=x=>x==null?null:Math.round(x*1000)/1000,r4=x=>x==null?null:Math.round(x*10000)/10000;
 function emaSeries(v,p){if(v.length<p)return Array(v.length).fill(null);const k=2/(p+1),o=Array(v.length).fill(null);let e=v.slice(0,p).reduce((a,b)=>a+b,0)/p;o[p-1]=e;for(let i=p;i<v.length;i++){e=v[i]*k+e*(1-k);o[i]=e;}return o;}
@@ -4179,7 +4192,9 @@ function renderPoolBar(){
     +'<div style="position:absolute;left:0;top:0;bottom:0;width:'+w(P.mFx)+'%;background:var(--up)"></div>'
     +'<div style="position:absolute;left:'+w(P.mFx)+'%;top:0;bottom:0;width:'+w(P.mCa)+'%;background:var(--gold)"></div></div>'
     +'<div style="margin-top:4px;font-size:11px;color:var(--mut)">FX使用 ¥'+Math.round(P.mFx).toLocaleString()+'（'+P.nFx+'件）・Carry使用 ¥'+Math.round(P.mCa).toLocaleString()+'（'+P.nCa+'件）'
-    +(P.rate!=null?'・維持率 '+Math.round(P.rate)+'%':'')+' '+by+'</div>'
+    +(P.rate!=null?'・維持率 <b class="'+(P.rate<120?'down':(P.rate<MARGIN_SAFE_PCT?'':'up'))+'">'+Math.round(P.rate)+'%</b>':'')+' '+by+'</div>'
+    +(P.rate!=null&&P.rate<MARGIN_SAFE_PCT?'<div style="margin-top:5px;font-size:12px;line-height:1.7" class="down">⚠️ 証拠金維持率が'+Math.round(P.rate)+'%です。'
+      +'100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）。一部を決済して'+MARGIN_SAFE_PCT+'%以上に戻してください</div>':'')
     +(mism?'<div style="margin-top:4px;font-size:11.5px" class="down">⚠ Carry Naviの資金は ¥'+Math.round(CARRYPOS.equity).toLocaleString()+' です。どちらかに揃えてください（新しく入れた方が反映されます）</div>':'')
     +(CARRYPOS?'':'<div style="margin-top:4px;font-size:11px;color:var(--mut)">Carry Naviの保有はまだ読めていません（Carry側でGitHub保存を設定すると合算されます）</div>')
     +'</div>';
