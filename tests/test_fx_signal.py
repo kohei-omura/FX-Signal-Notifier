@@ -3232,6 +3232,9 @@ class ForwardRecordModeTest(unittest.TestCase):
             self.skipTest("forward_log.json が無い")
         with open(path, encoding="utf-8") as f:
             ent = (json.load(f) or {}).get("entries") or []
+        if ent and min(x.get("ts") or 0 for x in ent) > 1789127207637:
+            # 画面は直近300件だけを残す（saveFwd の slice(-300)）。古い記録が押し出された後は確かめられない
+            self.skipTest("直近300件の上限で、9/11の記録は押し出された")
         got = [x for x in ent if x.get("ts") == 1789127207637]
         self.assertEqual(len(got), 1, "直した記録がリポジトリ側に無い")
         self.assertEqual(got[0]["mode"], "day", "モードが直っていない")
@@ -3670,7 +3673,8 @@ class ModeFromLevelsTest(unittest.TestCase):
             self.skipTest("entry_log.json が無い")
         with open(path, encoding="utf-8") as f:
             rows = json.load(f)["entries"]
-        known = [x for x in rows if x.get("mode_src") == "position"]
+        # 五十日は TP/SL が決まった値（+50/−30）で、ATRの形から割り出す対象ではない
+        known = [x for x in rows if x.get("mode_src") == "position" and x.get("mode") != "gotobi"]
         self.assertGreaterEqual(len(known), 10, "検証の材料が足りない")
         import datetime as _dt
         bad = []
@@ -8182,6 +8186,84 @@ class LimitEntrySimTest(unittest.TestCase):
     def test_sell_is_mirrored(self):
         r = self._run([(0, 0, 0), (0.25, -0.1, 0.2), (0.1, -1.7, -1.6)], side="売り")
         self.assertAlmostEqual(r["lim20"], 1.8)
+
+class MarginRatioTest(RunTestCase):
+    """証拠金維持率。2026-12-12 GBP/JPY 売り 11,000通貨（25倍の上限を少し超えた数）を夜またぎで持ち、追証になった。
+       GMOの画面: 時価評価総額 90,593円・評価損益 -2,101円・維持率 98.73%。"""
+    J = datetime.timezone(datetime.timedelta(hours=9))
+    POS = {"id": "g1", "symbol": "GBP_JPY", "side": "short", "entry": 208.336, "lot": 11000, "status": "open",
+           "sl_pips": 40, "tp_pips": 60, "mode": "swing"}
+    TK = {"GBP_JPY": {"bid": 208.518, "ask": 208.527}, "USD_JPY": {"bid": 160.0, "ask": 160.002}}
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, F, "ACCOUNT_JPY", F.ACCOUNT_JPY)
+        F.ACCOUNT_JPY = 0
+        self.addCleanup(setattr, F, "DATA_DIR", F.DATA_DIR)
+        F.DATA_DIR = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, F.DATA_DIR, True)
+        self.write(F.data_path("account.json"), {"equity": 92694})
+        self.sent = []
+
+    def tick(self, data, wd_hour=(3, 22), market=True):
+        now = datetime.datetime(2026, 12, 7 + wd_hour[0], wd_hour[1], 0, tzinfo=self.J)   # 12/7 は月曜
+        return F.margin_tick(data, self.TK, market, now=now, line=lambda m: self.sent.append(m),
+                             mail=lambda s, b: None)
+
+    def test_reproduces_gmo_ratio(self):
+        ms = F.margin_status({"positions": [dict(self.POS)]}, self.TK)
+        self.assertAlmostEqual(ms["pct"], 98.7, delta=0.1, msg="GMOの画面の 98.73% と合わない")
+        self.assertIn("約4,000通貨 決済すると維持率150%", F.margin_message(ms))
+
+    def test_alerts_once_a_day_below_120(self):
+        data = {"positions": [dict(self.POS)]}
+        self.tick(data); self.tick(data)
+        self.assertEqual(len(self.sent), 1, "同じ日に何度も送っている")
+        self.assertIn("証拠金維持率 99%", self.sent[0])
+        self.tick(data, wd_hour=(4, 8))                                       # 翌日（朝7時で日が替わる）
+        self.assertEqual(len(self.sent), 2)
+
+    def test_quiet_when_safe_or_market_closed(self):
+        small = dict(self.POS, lot=5000)                                     # 維持率 約217%
+        self.tick({"positions": [small]})
+        self.tick({"positions": [dict(self.POS)]}, market=False)
+        self.assertEqual(self.sent, [])
+
+    def test_friday_night_uses_the_stricter_line(self):
+        mid = dict(self.POS, lot=8000)                                       # 維持率 約136%（120%より上・150%より下）
+        self.tick({"positions": [mid]})                                      # 木曜の夜 → 送らない
+        self.assertEqual(self.sent, [])
+        self.tick({"positions": [mid]}, wd_hour=(4, 21))                     # 金曜 21時 → 週末前なので送る
+        self.assertEqual(len(self.sent), 1); self.assertIn("週末", self.sent[0])
+
+    def test_gotobi_only_is_not_a_margin_call_risk(self):
+        g = {"id": "go", "symbol": "USD_JPY", "side": "long", "entry": 160.0, "lot": 14000, "status": "open",
+             "strategy": "gotobi"}                                           # 維持率 約103%。9:55に決済するので追証をまたがない
+        ms = self.tick({"positions": [g]}, wd_hour=(3, 8))
+        self.assertTrue(ms["only_gotobi"]); self.assertEqual(self.sent, [])
+
+    def test_gotobi_lot_leaves_room_for_other_positions(self):
+        self.addCleanup(setattr, F, "_MARGIN", None)
+        self.addCleanup(setattr, F, "BT_FILE", F.BT_FILE)
+        F.BT_FILE = F.data_path("backtest.json")
+        self.write(F.BT_FILE, {"gotobi_oco": {"pick": {"tp": 50, "sl": 30, "avg_pips": 2.567}}})
+        alone = F.gotobi_plan(self.TK)["units"]
+        F._MARGIN = F.margin_status({"positions": [dict(self.POS, lot=5000)]}, self.TK)
+        withother = F.gotobi_plan(self.TK)["units"]
+        self.assertEqual(alone, 14000)
+        self.assertLess(withother, alone, "ほかの建玉の証拠金を引いていない")
+        self.assertEqual(withother, int((F._MARGIN["value_yen"] - F._MARGIN["need_yen"]) * 25 / 160.002 // 1000 * 1000))
+
+    def test_screen_keeps_150_and_warns(self):
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("const MARGIN_SAFE_PCT=150;", src)
+        i = src.index("function recLot(")
+        self.assertIn("MARGIN_SAFE_PCT/100", src[i:i + 900], "推奨の「最大」が維持率100%（追証ライン）のまま")
+        self.assertIn("追証ライン", src)
+        j = src.index("async function addPos(")
+        self.assertIn("pos.strategy!=='gotobi'&&PL.eq&&rate!=null&&rate<MARGIN_SAFE_PCT", src[j:j + 6000])
+
 
 class GotobiNotifyTest(RunTestCase):
     """五十日の通知（7:30〜8:00に「8:00に買い」、9:40〜9:55に「決済」）。1日に1回ずつ・ロットは5%以内の最大。"""
