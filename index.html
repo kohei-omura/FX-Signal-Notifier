@@ -558,7 +558,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
 <link rel="stylesheet" href="theme.css?v=2">
-<script src="fxbg.js?v=1" defer></script>
+<script src="fxbg.js?v=2" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -1271,7 +1271,8 @@ function renderMarkEvidence(){
 }
 async function refreshAdxBands(){
   try{
-    const r=await fetch('./data/backtest.json?t='+Date.now(),{cache:'no-store'});
+    // 1.3MBあるので、変わった時だけ取り直す（no-cache＝毎回「変わったか」だけ確かめ、同じなら304で手元の写しを使う）
+    const r=await fetch('./data/backtest.json',{cache:'no-cache'});
     if(!r.ok)return;
     const j=await r.json(), out={};
     Object.keys((j&&j.modes)||{}).forEach(function(m){

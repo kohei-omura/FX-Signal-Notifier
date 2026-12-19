@@ -2596,7 +2596,8 @@ async function loadBacktest(){
   if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/backtest.json');
   urls.push('./data/backtest.json');
   for(var i=0;i<urls.length;i++){
-    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok){ BT_CACHE=await r.json(); return BT_CACHE; } }catch(e){}
+    // 1.3MBあるので、変わった時だけ取り直す（同じなら304で手元の写しを使う）
+    try{ var r=await fetch(urls[i],{cache:'no-cache'}); if(r.ok){ BT_CACHE=await r.json(); return BT_CACHE; } }catch(e){}
   }
   return null;
 }

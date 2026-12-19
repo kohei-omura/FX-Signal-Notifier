@@ -34,7 +34,7 @@
 
   // ── 配置（画面サイズが変わった時だけ） ──
   function layout(){
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    DPR = Math.min(window.devicePixelRatio || 1, 1.5);     // 光と粒の絵なので1.5倍で十分。3倍の画面で描くと4倍重い
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     hero = document.querySelector('.fxhero');
@@ -195,7 +195,7 @@
   function drawHero(t, live){
     if (!hero || !HM) return;
     var r = hero.getBoundingClientRect();
-    if (r.bottom < -60 || r.top > H + 60) return;
+    if (r.bottom <= 0 || r.top >= H) return;
     ctx.save(); ctx.translate(r.left, r.top);
     ctx.drawImage(mapLayer, -20, -20, mapLayer.width / DPR, mapLayer.height / DPR);
     if (landPts.length){
@@ -232,7 +232,7 @@
 
   var live = 0, last = 0, start = 0, running = false, STEP_SEC = 1.8;
   // 45秒さわらなければ、ゆっくり（8コマ/秒）にして電池を節約。さわればすぐ戻る
-  var lastInput = performance.now(), IDLE_MS = 45000;
+  var lastInput = performance.now(), IDLE_MS = 20000;
   ['pointerdown', 'scroll', 'keydown', 'touchstart', 'wheel'].forEach(function(ev){
     window.addEventListener(ev, function(){ lastInput = performance.now(); }, { passive: true });
   });
@@ -240,13 +240,15 @@
   function loop(ts){
     if (!running) return;
     requestAnimationFrame(loop);
-    if (ts - last < (ts - lastInput > IDLE_MS ? 125 : 33)) return;   // 通常30fps、放置中は8fps
+    if (ts - last < (ts - lastInput > IDLE_MS ? 166 : 41)) return;   // 通常24fps、放置中は6fps
     var dt = Math.min(0.1, (ts - last) / 1000); last = ts;
     live += dt / STEP_SEC;
     if (live >= 1){ live -= 1; candles.shift(); candles.push(newCandle()); }
     frame((ts - start) / 1000, live);
   }
-  function play(){ if (running || reduce) return; running = true; last = performance.now(); requestAnimationFrame(loop); }
+  // 世界地図（ヒーロー）が画面に見えている間だけ動かす。下のカードを見ている間は止めた絵のまま（スマホの電池と反応のため）
+  var heroVisible = true;
+  function play(){ if (running || reduce || !heroVisible || document.hidden) return; running = true; last = performance.now(); requestAnimationFrame(loop); }
   function stop(){ running = false; }
 
   function init(){
@@ -259,6 +261,12 @@
     // 動きを減らす設定の時は、スクロールに合わせて描き直すだけ
     if (reduce) window.addEventListener('scroll', function(){ frame(6, 0); }, { passive: true });
     document.addEventListener('visibilitychange', function(){ document.hidden ? stop() : play(); });
+    if (hero && 'IntersectionObserver' in window){
+      new IntersectionObserver(function(es){
+        heroVisible = es[0].isIntersecting;
+        if (heroVisible) play(); else { stop(); frame(now(), live); }     // 止める時は、地図を描かない絵を1枚残す
+      }).observe(hero);
+    }
     // 文字の読み込み後に通貨記号を描き直す
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ frame(now(), live); });
   }

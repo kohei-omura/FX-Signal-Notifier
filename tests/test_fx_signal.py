@@ -7087,6 +7087,8 @@ class FuturisticThemeTest(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", js)
         self.assertIn("visibilitychange", js, "画面が隠れている間も動いている")
         self.assertIn("IDLE_MS", js)
+        self.assertIn("IntersectionObserver", js, "地図が見えていない間も動き続けている（スマホの電池・反応）")
+        self.assertIn("Math.min(window.devicePixelRatio || 1, 1.5)", js, "高解像度の画面で描きすぎている")
         self.assertNotIn("__LAND__", js, "世界地図のデータが入っていない")
 
 
