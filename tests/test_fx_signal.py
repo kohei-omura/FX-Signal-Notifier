@@ -5838,6 +5838,50 @@ class ToolsGotobiTest(ToolsHarness, unittest.TestCase):
         self.assertAlmostEqual(got["r"], 2.567 / 30, places=4)
 
 
+class CrossLinkTest(ToolsHarness, unittest.TestCase):
+    """ナビとツールが互いを補う（下の切り替えバー・ツールの目次・ナビの今・ツールより）。"""
+
+    def _read(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_both_pages_share_the_dock_with_the_right_tab_active(self):
+        nav, tool = self._read("index.html"), self._read("tools.html")
+        self.assertIn('<a href="index.html" class="on" aria-current="page"><span>🧭</span>ナビ</a>', nav)
+        self.assertIn('<a href="tools.html" class="on" aria-current="page"><span>📒</span>ツール</a>', tool)
+        css = self._read("theme.css")
+        for sel in (".dock{", ".jump{", ".navnow{", ".insight{", "white-space:nowrap"):
+            self.assertIn(sel, css)
+
+    def test_every_jump_link_points_to_a_real_section(self):
+        tool = self._read("tools.html")
+        secs = set(re.findall(r'class="sec" data-sec="([\w-]+)"', tool))
+        jumps = re.findall(r"gotoSec\('([\w-]+)'\)", tool)
+        self.assertTrue(jumps)
+        self.assertFalse(set(jumps) - secs, "目次に、存在しない欄へのリンクがある")
+        self.assertEqual(set(jumps), secs, "目次から行けない欄がある")
+        # ナビからの深いリンク（tools.html#sec-0 など）も、実在する欄を指すこと
+        for sid in re.findall(r'tools\.html#sec-([\w-]+)', self._read("index.html")):
+            self.assertIn(sid, secs)
+
+    def test_navnow_shows_market_positions_margin_gotobi_and_line(self):
+        st = {"generated_at": "2026-12-20 02:06 JST", "market_open": True,
+              "open_positions": [{"yen": 1250}, {"yen": -300}],
+              "margin": {"pct": 112.4}, "gotobi_next": {"date": "2026-12-25"}, "line": {"used": 185, "limit": 200}}
+        html = self._node("", "return navNowHtml(" + json.dumps(st) + ");")
+        for want in ("OPEN", "2件 +950円", "112%", "12/25(金)", "15通"):
+            self.assertIn(want, html)
+        self.assertIn('class="warn">112%', html, "維持率120%未満を赤くしていない")
+        self.assertIn('class="warn">15通', html)
+        self.assertEqual(self._node("", "return navNowHtml(null);"), "")
+
+    def test_insight_reads_this_months_trades_from_the_shared_record(self):
+        nav = self._read("index.html")
+        i = nav.index("function monthTrades(){")
+        self.assertIn("localStorage.getItem('fxnavi_trades')", nav[i:i + 400], "ツールと同じ記録を読んでいない")
+        self.assertIn("./data/learnings.json", nav)
+
+
 class ToolsLearningsTest(ToolsHarness, unittest.TestCase):
     """📘 学びノート。★の絞り込みと、backtest.json の検証結果を根拠として並べる。"""
 
@@ -6562,7 +6606,7 @@ class AppPolishTest(unittest.TestCase):
     def test_hooks_exist_in_the_markup(self):
         self.assertIn('<span class="bt">FX ナビゲーター</span>', self.src)
         self.assertIn("data-sig=\"${p.signal==='買い'?'buy':(p.signal==='売り'?'sell':'none')}\"", self.src)
-        self.assertIn('class="fab" aria-label="ツール"', self.src)
+        self.assertIn('<nav class="dock" aria-label="画面の切り替え">', self.src)
 
     def test_polish_css_uses_them(self):
         css = self.src[self.src.index("仕上げ層"):self.src.index("</style>", self.src.index("仕上げ層"))]

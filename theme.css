@@ -77,3 +77,71 @@ a.back{background:rgba(9,17,32,.72)!important;border-color:rgba(56,214,245,.2)!i
   .fab{padding:8px 13px!important;font-size:12px!important;gap:4px;bottom:calc(14px + env(safe-area-inset-bottom))!important;
     right:calc(10px + env(safe-area-inset-right))!important;opacity:.94}
 }
+
+/* ══════════ 両画面共通の切り替えバー・目次・相互の要約（2026-12-20） ══════════ */
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{padding-bottom:calc(92px + env(safe-area-inset-bottom))!important}
+.dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:70;
+  display:flex;gap:4px;padding:5px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(14,26,48,.82),rgba(6,12,26,.9));
+  -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);
+  border:1px solid rgba(122,230,255,.22);
+  box-shadow:0 0 0 1px rgba(255,255,255,.04) inset,0 14px 34px -10px rgba(0,0,0,.85),0 0 26px -10px rgba(56,214,245,.45)}
+.dock a{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;border-radius:999px;text-decoration:none;
+  color:var(--mut);font-size:13px;font-weight:700;letter-spacing:.08em;transition:color .18s ease,background .18s ease,transform .12s ease}
+.dock a span{font-size:15px;filter:saturate(.9)}
+.dock a.on{color:#03121d;background:linear-gradient(180deg,#9cf0ff,#2cb8ee);
+  box-shadow:0 0 0 1px rgba(255,255,255,.3) inset,0 6px 18px -6px rgba(56,214,245,.8)}
+.dock a:active{transform:scale(.96)}
+.dock a:focus-visible,.jump a:focus-visible,.navnow:focus-visible,.insight a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+/* ツールの目次（上に貼りつく） */
+.jump{position:sticky;top:0;z-index:40;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
+  margin:0 -14px 14px;padding:9px 14px;
+  background:linear-gradient(180deg,rgba(5,9,19,.92),rgba(5,9,19,.78));
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid rgba(56,214,245,.14)}
+.jump::-webkit-scrollbar{display:none}
+.jump a{flex:0 0 auto;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;white-space:nowrap;
+  color:#cfeeff;text-decoration:none;border:1px solid rgba(56,214,245,.22);background:rgba(10,20,38,.7)}
+.jump a:active{transform:scale(.96)}
+
+/* ナビの今（ツールの上） */
+.navnow{display:block;text-decoration:none;color:inherit;margin-bottom:12px;padding:12px 14px!important}
+.nn-h,.ins-h{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:700;letter-spacing:.06em;color:var(--cyan)}
+.nn-t{color:var(--mut);font-weight:500;font-variant-numeric:tabular-nums}
+.nn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.nn-c{display:inline-flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:10px;
+  background:rgba(9,17,32,.72);border:1px solid rgba(56,214,245,.12);font-size:12px}
+.nn-c small{color:var(--mut);font-size:10.5px;letter-spacing:.04em}
+.nn-c b{font-variant-numeric:tabular-nums;font-weight:700}
+.nn-c b.good{color:var(--up)}.nn-c b.warn{color:var(--down)}
+
+/* ツールより（ナビの上） */
+.insight{margin-bottom:12px;padding:13px 15px!important}
+.ins-h a,.ins-learn{color:var(--cyan);text-decoration:none}
+.ins-h a{font-size:12px;font-weight:600;letter-spacing:.02em}
+.ins-k{display:grid;grid-template-columns:repeat(3,auto) 1fr;gap:6px 18px;align-items:end;margin-top:9px}
+.ins-k small{display:block;font-size:10.5px;color:var(--mut);letter-spacing:.05em}
+.ins-k b{font-size:17px;font-variant-numeric:tabular-nums;font-family:var(--mono,'IBM Plex Mono',monospace);font-weight:600;letter-spacing:-.01em}
+.ins-k b.up{color:var(--up);text-shadow:0 0 14px rgba(78,224,162,.25)}.ins-k b.down{color:var(--down);text-shadow:0 0 14px rgba(255,123,140,.25)}
+.ins-dots span{display:flex;gap:4px;margin-top:6px}
+.ins-dots i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.ins-dots i.w{background:var(--up);box-shadow:0 0 8px rgba(78,224,162,.6)}
+.ins-dots i.l{background:transparent;border:1.5px solid var(--down)}
+.ins-learn{display:block;margin-top:10px;padding:9px 11px;border-radius:11px;font-size:12.5px;line-height:1.6;color:#e6f7ff;
+  background:linear-gradient(90deg,rgba(56,214,245,.10),rgba(56,214,245,.02));border:1px solid rgba(56,214,245,.18)}
+.ins-learn span{display:block;font-size:10.5px;color:var(--cyan);letter-spacing:.08em;font-weight:700;margin-bottom:2px}
+@media (max-width:380px){.ins-k{grid-template-columns:repeat(3,1fr)}.ins-dots{grid-column:1/-1}}
+
+/* ── 高級感の仕上げ：見出し・数字・カードの縁 ── */
+h2,.sec{font-weight:700;letter-spacing:.08em}
+.sec{position:relative}
+.card,.panel{background-clip:padding-box}
+.card:hover{border-color:rgba(56,214,245,.2)!important}
+.kpi .v,.price,.pnl,#clock{font-feature-settings:"tnum" 1,"zero" 1}
+a.back{font-size:12px;letter-spacing:.04em}
+/* 古い右下のボタンは、下の切り替えバーに置き換え */
+.fab{display:none!important}
+.dock{width:max-content;max-width:calc(100vw - 24px)}
+.dock a{white-space:nowrap;flex:0 0 auto}

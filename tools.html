@@ -153,13 +153,17 @@ svg.eq{border-radius:13px;background:linear-gradient(180deg,#0d121b,#0a0e15);bor
 </style>
 <link rel="apple-touch-icon" href="./assets/icon-180.png?v=2">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png?v=2">
-<link rel="stylesheet" href="theme.css?v=1">
+<link rel="stylesheet" href="theme.css?v=2">
 <script src="fxbg.js?v=1" defer></script>
 </head>
 <body><div class="wrap">
 <a class="back" href="index.html">← ダッシュボードへ</a>
 <h1>FX Navi ツール</h1><div class="sub">JOURNAL ・ RISK ・ BACKTEST</div>
 <div class="fxhero fxhero-s" aria-hidden="true"></div>
+<div id="navnow"></div>
+<nav class="jump" aria-label="この画面の目次">
+  <a href="#sec-learn" onclick="return gotoSec('learn')">📘 学び</a><a href="#sec-4" onclick="return gotoSec('4')">⓪ 利益</a><a href="#sec-0" onclick="return gotoSec('0')">① 成績</a><a href="#sec-1" onclick="return gotoSec('1')">② ロット</a><a href="#sec-2" onclick="return gotoSec('2')">③ コスト</a><a href="#sec-3" onclick="return gotoSec('3')">④ 検証</a>
+</nav>
 <div id="syncbar" style="display:none;margin:0 0 12px;padding:9px 12px;border:1px solid var(--gold);border-radius:10px;background:var(--card);font-size:13px"></div>
 <div id="todaybar" style="margin:0 0 12px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px"></div>
 <script>const LIVE_PRICE_URL="https://fx-navi.koheiomura5414.workers.dev";
@@ -355,6 +359,7 @@ function notifyKey(){ try{ return String((JSON.parse(localStorage.getItem("fxnav
   数週間ぶんの結果は偶然で大きく振れます。<b>判断の軸は上の「どこで戦うか」（1年検証）</b>にして、ここは直近の地合いの確認に使ってください。
   上位足フォロー(mtf)は上位足の取得が別に要るため、ここでは検証できません。要 WorkerのURL設定。</div>
 </div>
+<nav class="dock" aria-label="画面の切り替え"><a href="index.html"><span>🧭</span>ナビ</a><a href="tools.html" class="on" aria-current="page"><span>📒</span>ツール</a></nav>
 <script src="tools.js"></script>
 <script src="profit.js"></script>
 </body></html>

@@ -2619,3 +2619,51 @@ renderJournal();
 try{applySections();}catch(e){}
 try{ setTimeout(function(){ autoSyncCheck(); }, 400); }catch(e){}
 try{ _btHistRender(); }catch(e){}
+
+/* ===== 🧭 ナビの今・目次（相互補完）=====
+   ナビ（ダッシュボード）がエンジンから受け取る status.json を読み、今の市場・保有・維持率・次の五十日を上に出す。
+   目次は、閉じている欄なら開いてから、その欄へ移る（tools.html#sec-0 のようなリンクでも同じ）。 */
+function gotoSec(id){
+  try{
+    var st=JSON.parse(localStorage.getItem('fxnavi_sec_open')||'null')||{};
+    if(!_secOpen(st,id)){ st[id]=true; localStorage.setItem('fxnavi_sec_open',JSON.stringify(st)); applySections(); }
+    var el=document.querySelector('.sec[data-sec="'+id+'"]');
+    if(el){ var y=el.getBoundingClientRect().top+scrollY-62; scrollTo({top:Math.max(0,y),behavior:'smooth'});
+      try{ history.replaceState(null,'','#sec-'+id); }catch(e){} }
+  }catch(e){}
+  return false;
+}
+async function loadNavNow(){
+  var c=_ghCfg(), urls=['./data/status.json'];
+  if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/status.json');
+  for(var i=0;i<urls.length;i++){
+    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok) return await r.json(); }catch(e){}
+  }
+  return null;
+}
+function navNowHtml(st){
+  if(!st) return '';
+  var op=st.open_positions||[], pl=op.reduce(function(a,p){return a+(+p.yen||0);},0);
+  var mg=st.margin, g=st.gotobi&&st.gotobi.today?st.gotobi:null, nx=st.gotobi_next, lq=st.line;
+  var chip=function(label,val,cls){ return '<span class="nn-c"><small>'+label+'</small><b class="'+(cls||'')+'">'+val+'</b></span>'; };
+  var nd='';
+  if(g) nd='今日 8:00';
+  else if(nx&&nx.date){ var p=String(nx.date).split('-').map(Number); nd=p[1]+'/'+p[2]+'('+'日月火水木金土'[new Date(Date.UTC(p[0],p[1]-1,p[2])).getUTCDay()]+')'; }
+  return '<a class="card navnow" href="index.html">'
+    +'<div class="nn-h"><span>🧭 ナビの今</span><span class="nn-t">'+escHtml(String(st.generated_at||'').slice(5,16))+' ›</span></div>'
+    +'<div class="nn-row">'
+    +chip('市場', st.market_open?'OPEN':'CLOSED', st.market_open?'good':'')
+    +chip('保有', op.length?op.length+'件 '+(pl>=0?'+':'')+Math.round(pl).toLocaleString()+'円':'なし', op.length?(pl>=0?'good':'warn'):'')
+    +(mg?chip('維持率', Math.round(mg.pct)+'%', mg.pct<120?'warn':(mg.pct<150?'':'good')):'')
+    +(nd?chip('🗓 五十日', nd, g?'good':''):'')
+    +(lq?chip('LINE残り', (lq.limit-lq.used)+'通', (lq.limit-lq.used)<20?'warn':''):'')
+    +'</div></a>';
+}
+async function renderNavNow(){
+  var el=document.getElementById('navnow'); if(!el) return;
+  try{ el.innerHTML=navNowHtml(await loadNavNow()); }catch(e){}
+}
+try{ setTimeout(function(){
+  renderNavNow();
+  var m=/^#sec-([\w-]+)$/.exec(location.hash||''); if(m) setTimeout(function(){ gotoSec(m[1]); }, 900);
+}, 300); }catch(e){}

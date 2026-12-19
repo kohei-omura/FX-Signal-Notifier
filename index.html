@@ -557,7 +557,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good{border-color:rgba(78,224,162,.45);background:rgba(78,224,162,.06)}
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
-<link rel="stylesheet" href="theme.css?v=1">
+<link rel="stylesheet" href="theme.css?v=2">
 <script src="fxbg.js?v=1" defer></script>
 </head>
 <body>
@@ -579,6 +579,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 
   <div id="movebar"></div>
   <div id="gotobiblock"></div>
+  <div id="insightblock"></div>
   <div id="offlinebar"></div>
   <div id="verdictbar" onclick="onVerdictTap(event)"><span class="vseg">読み込み中…</span></div>
 
@@ -1893,6 +1894,43 @@ function sessionOfHourJS(h){ if(h>=6&&h<9)return '早朝(6-9)'; if(h>=9&&h<15)re
 /* 介入警戒（サーバーが status.json に載せた時だけ）。ドル円が半年の高値圏にある間は、
    円が全通貨に対して一斉に買われると円クロスの買いが損切りまで一気に届く（2026-12-02 22:10 の実例）。 */
 /* 急落注意日（月初・重要指標の日。夜は一段強く）。サーバーが status.json に載せた日だけ出す。 */
+/* ===== 📒 ツールより（相互補完）=====
+   成績はツール画面と同じ端末の記録（fxnavi_trades）を、学びは data/learnings.json の★を読むだけ。判定・通知には触れない。 */
+var LEARN_STAR=null;
+function loadLearnStar(){
+  if(LEARN_STAR) return;
+  LEARN_STAR=[];
+  fetch('./data/learnings.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+    .then(function(d){ LEARN_STAR=((d&&d.items)||[]).filter(function(x){return x.star;}); try{renderInsight();}catch(e){} })
+    .catch(function(){});
+}
+function monthTrades(){
+  var t=[]; try{ t=JSON.parse(localStorage.getItem('fxnavi_trades')||'[]')||[]; }catch(e){}
+  var ym=new Date(Date.now()+9*3600e3).toISOString().slice(0,7);
+  var withTs=t.filter(function(x){return x&&x.ts;}).sort(function(a,b){return a.ts-b.ts;});
+  var m=withTs.filter(function(x){return new Date(+x.ts+9*3600e3).toISOString().slice(0,7)===ym;});
+  return {month:m, recent:withTs.slice(-8), ym:ym};
+}
+function renderInsight(){
+  const el=document.getElementById('insightblock'); if(!el) return;
+  loadLearnStar();
+  const T=monthTrades(), m=T.month;
+  const sum=m.reduce(function(a,x){return a+(+x.yen||0);},0), win=m.filter(function(x){return (+x.yen||0)>0;}).length;
+  const dots=T.recent.map(function(x){return '<i class="'+((+x.yen||0)>0?'w':'l')+'" title="'+escHtml(String(x.pair||''))+' '+(+x.yen||0).toLocaleString()+'円"></i>';}).join('');
+  const day=Math.floor((Date.now()+9*3600e3)/864e5);
+  const lv=(LEARN_STAR&&LEARN_STAR.length)?LEARN_STAR[day%LEARN_STAR.length]:null;
+  if(!m.length&&!T.recent.length&&!lv){ el.innerHTML=''; return; }
+  el.innerHTML='<div class="card insight">'
+    +'<div class="ins-h"><span>📒 ツールより</span><a href="tools.html#sec-0">成績を見る ›</a></div>'
+    +'<div class="ins-k">'
+      +'<div><small>'+(+T.ym.slice(5))+'月の損益</small><b class="'+(sum>=0?'up':'down')+'">'+(sum>=0?'+':'')+Math.round(sum).toLocaleString()+'円</b></div>'
+      +'<div><small>取引</small><b>'+m.length+'件</b></div>'
+      +'<div><small>勝率</small><b>'+(m.length?Math.round(win/m.length*100)+'%':'—')+'</b></div>'
+      +(dots?'<div class="ins-dots"><small>直近</small><span>'+dots+'</span></div>':'')
+    +'</div>'
+    +(lv?'<a class="ins-learn" href="tools.html#sec-learn"><span>★ 今日の学び</span>'+escHtml(lv.title)+'</a>':'')
+    +'</div>';
+}
 function gotobiNow(){
   const g=S&&S.gotobi; if(!g||!g.today||g.closed) return false;
   const j=new Date(Date.now()+9*3600e3), hm=j.getUTCHours()*60+j.getUTCMinutes();
@@ -2774,6 +2812,7 @@ function render(){
   try{renderSessionBlock();}catch(e){}
   try{renderIntervention();}catch(e){}
   try{renderGotobi();}catch(e){}
+  try{renderInsight();}catch(e){}
   try{renderCrashAlert();}catch(e){}
   try{renderSubSignals();}catch(e){}
   renderModeWarn();
@@ -4281,7 +4320,7 @@ if('serviceWorker'in navigator){
 }
 </script>
 <script src="xmarket.js?v=1" defer></script>
-<a href="tools.html" class="fab" aria-label="ツール" style="position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:60;background:#38d6f5;color:#03121d;font-family:'Zen Kaku Gothic New',sans-serif;font-weight:700;font-size:13px;text-decoration:none;padding:11px 16px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.45)">🛠 ツール</a>
+<nav class="dock" aria-label="画面の切り替え"><a href="index.html" class="on" aria-current="page"><span>🧭</span>ナビ</a><a href="tools.html"><span>📒</span>ツール</a></nav>
 <script>
 window.__MACHINE_HTML=`<!DOCTYPE html>
 <html lang="ja">
