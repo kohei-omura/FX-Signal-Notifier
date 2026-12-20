@@ -4,7 +4,7 @@
 FX Signal & Position Navigator  — スキャル/デイトレ用 加重スコア版
 """
 
-import os, re, sys, json, math, time, bisect, smtplib, datetime, threading, contextlib
+import os, re, sys, json, math, time, bisect, calendar, smtplib, datetime, threading, contextlib
 from concurrent.futures import ThreadPoolExecutor
 from email.mime.text import MIMEText
 from email.utils import formatdate
@@ -3797,9 +3797,50 @@ def oversize_message(p, info, side, mode, equity):
 # 維持率 =（資金 + 評価損益）÷ 必要証拠金（数量 × 値段 ÷ 25）。GMOは100%未満でNYクローズ時に追証、50%でロスカット。
 # 2026-12-12 GBP/JPY 11,000通貨（25倍の上限を少し超えた数）を夜またぎで持ち、少しの逆行で追証になった。
 # 「1回の損が資金の5%以内」だけ見ていて、維持率は誰も見ていなかった。
-LEVERAGE = 25
-MARGIN_SAFE_PCT = 150      # 画面で警告する線（推奨の「最大」もこの維持率を保てる数）
-MARGIN_ALERT_PCT = 120     # LINE・メールで知らせる線（金曜の夜〜週末は MARGIN_SAFE_PCT で知らせる）
+# ロットと証拠金の決まりは data/risk_rules.json が正本（画面の index.html も同じファイルを読む）。
+# 2026-12-12 の追証（25倍いっぱい・維持率98.7%）を受けて、「最大」は実効レバレッジ eff_lev_cap 倍までに下げた
+RISK_RULES_DEFAULT = {"leverage": 25, "eff_lev_cap": 15, "margin_warn_pct": 150, "margin_alert_pct": 120,
+                      "gotobi_risk_pct": 2, "risk_choices": [1, 2, 3, 5], "lot_step": 1000}
+
+
+def load_risk_rules():
+    try:
+        d = read_json(data_path("risk_rules.json")) or {}
+    except Exception:
+        d = {}
+    return {k: d.get(k, v) for k, v in RISK_RULES_DEFAULT.items()}
+
+
+RISK_RULES = load_risk_rules()
+LEVERAGE = RISK_RULES["leverage"]
+MARGIN_SAFE_PCT = RISK_RULES["margin_warn_pct"]    # 画面で警告する線
+MARGIN_ALERT_PCT = RISK_RULES["margin_alert_pct"]  # LINE・メールで知らせる線（金曜の夜〜週末は MARGIN_SAFE_PCT で知らせる）
+
+
+def lot_cap(stop_pips, risk_pct, equity, price, used_need_yen=0.0, value_yen=None, rules=None):
+    """新しく建てられる数量の唯一の計算（画面の lotCap() と同じ式。テストで一致を確かめる）。
+       by_risk: 損切りにかかった時の損 ≦ 資金×risk_pct%
+       by_lev : 全建玉の名目（今の建玉＋新しい分）≦ (資金＋含み損益)×実効レバレッジの上限
+       used_need_yen は今の建玉の必要証拠金（名目÷25倍）、value_yen は資金＋含み損益（無ければ資金）。"""
+    R = rules or RISK_RULES
+    step = R["lot_step"]
+    if not equity or not price or equity <= 0 or price <= 0:
+        return {"units": 0, "by_risk": 0, "by_lev": 0}
+    value = equity if value_yen is None else value_yen
+    room = value * R["eff_lev_cap"] - (used_need_yen or 0.0) * R["leverage"]
+    by_lev = max(0, int(room / price // step * step))
+    by_risk = by_lev if not stop_pips or stop_pips <= 0 else \
+        max(0, int(equity * risk_pct / 100 / (stop_pips * PIP_SIZE) // step * step))
+    return {"units": min(by_risk, by_lev), "by_risk": by_risk, "by_lev": by_lev}
+
+
+def gotobi_risk_pct():
+    """五十日の1回のリスク（資金の%）。画面で選んだ値（data/account.json）が無ければ risk_rules の既定。"""
+    try:
+        v = float((read_json(data_path("account.json")) or {}).get("gotobi_risk_pct") or 0)
+    except Exception:
+        v = 0
+    return v if v in [float(x) for x in RISK_RULES["risk_choices"]] else float(RISK_RULES["gotobi_risk_pct"])
 MARGIN_SENT_FILE = data_path("margin_alert.json")
 
 
@@ -4113,7 +4154,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     lq = load_line_quota()
     if lq and lq["used"] >= lq["limit"] * LINE_QUOTA_WARN:
         warn(f"LINEの今月の送信数が上限に近づいています（{lq['used']}/{lq['limit']}通）。"
-             f"残り{LINE_RESERVE}通からは🔒利益を守る通知と根拠の変化だけをLINEへ送ります", tag="line-quota")
+             f"残り{line_reserve()}通からは🔒利益を守る通知・根拠の変化・五十日・維持率の警告だけをLINEへ送ります", tag="line-quota")
     status = {
         "risk": {"open_yen": round(risk_now), "cap_yen": round(risk_cap),
                  "pct": round(risk_now/risk_cap*100) if risk_cap else None,
@@ -4130,7 +4171,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         **({"gotobi_next": _GOTOBI_NEXT} if _GOTOBI_NEXT else {}),
         **({"margin": {k: v for k, v in _MARGIN.items() if k != "rows"}} if _MARGIN else {}),
         **({"line": {"used": lq["used"], "limit": lq["limit"], "at": lq.get("at"),
-                     "reserve": LINE_RESERVE, **(line_day_budget(lq) or {})}} if lq else {}),
+                     "reserve": line_reserve(), **(line_day_budget(lq) or {})}} if lq else {}),
         "pairs": pairs, "open_positions": open_pos, "closed_positions": closed_pos[-20:],
     }
     # 異常があった回だけ載せる（正常時にキーを増やして毎回コミットを起こさない）。
@@ -4274,7 +4315,7 @@ def check_line_quota(token=None):
         save_line_quota(used, limit)
         if used >= limit * LINE_QUOTA_WARN:
             warn(f"LINEの今月の送信数が上限に近づいています（{used}/{limit}通）。"
-                 f"残り{LINE_RESERVE}通からは🔒利益を守る通知と根拠の変化だけをLINEへ送ります",
+                 f"残り{line_reserve()}通からは🔒利益を守る通知・根拠の変化・五十日・維持率の警告だけをLINEへ送ります",
                  tag="line-quota")
         return used, limit
     except Exception:
@@ -4322,6 +4363,22 @@ def _weekdays_left(today):
     return max(1, n)
 
 
+MARGIN_LINE_SLOTS = 5      # 維持率の警告に取っておく通数（1日1回まで）
+
+
+def line_reserve(today=None):
+    """LINEの取り置き。🔒・根拠の変化の LINE_RESERVE 通に、今月の残りの五十日（買い・決済で2通ずつ）と
+       維持率の警告の分を足す。月の上限で五十日の決済の合図や追証の警告が届かなくなるのを防ぐ。"""
+    today = today or datetime.datetime.now(JST).date()
+    try:
+        import gotobi as G
+        last = datetime.date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+        left = len(G.gotobi_days(today, last, _gotobi_off()))
+    except Exception:
+        left = 2
+    return LINE_RESERVE + 2 * left + MARGIN_LINE_SLOTS
+
+
 def line_day_budget(lq, today=None):
     """今日エントリーの合図に使ってよいLINEの通数。月の上限から取り置き(LINE_RESERVE)を引き、
        残りの平日で割る。🔒利益を守る・根拠の変化はこの配分の外（取り置きから出す）。
@@ -4331,18 +4388,18 @@ def line_day_budget(lq, today=None):
     today = today or datetime.datetime.now(JST).date()
     start = lq.get("day_start") if lq.get("day") == today.strftime("%Y-%m-%d") else lq.get("used")
     start = int(start if start is not None else lq["used"])
-    budget = max(0, int(lq["limit"]) - LINE_RESERVE - start) // _weekdays_left(today)
+    budget = max(0, int(lq["limit"]) - line_reserve(today) - start) // _weekdays_left(today)
     used_today = max(0, int(lq["used"]) - start)
     return {"budget": budget, "today": used_today, "entry_ok": used_today < budget}
 
 
-def line_reserve_filter(line_parts, important, quota):
+def line_reserve_filter(line_parts, important, quota, reserve=None):
     """残りが LINE_RESERVE 通以下なら、大事な通知（🔒・根拠の変化・その再送）だけを残す。
        戻り値: (LINEに送るもの, メールだけにしたものの数)"""
     if not quota or not line_parts:
         return line_parts, 0
     used, limit = quota
-    if limit - used > LINE_RESERVE:
+    if limit - used > (line_reserve() if reserve is None else reserve):
         return line_parts, 0
     keep_set = set(important or [])
     # 再送の控え(line_pending)には大事な通知しか入らないので、再送はそのまま残す
@@ -4503,12 +4560,14 @@ def gotobi_plan(ticker):
         except (TypeError, ValueError):
             ask = None
     eq = account_jpy()
-    units = G.lot_for(stop, eq, float(ask)) if (eq and ask) else 0
     ms = _MARGIN
-    if units and ms and not ms["only_gotobi"]:
-        # ほかの建玉がある時は、その必要証拠金を引いた残り（25倍）で上限をかける。足すと維持率100%を切らないように
-        free = max(0.0, ms["value_yen"] - ms["need_yen"])
-        units = min(units, int(free * LEVERAGE / float(ask) // 1000 * 1000))
+    # ロットは画面と同じ lot_cap()。リスクは資金の gotobi_risk_pct()%（既定2%）、上限は実効レバレッジ15倍。
+    # ほかの建玉がある時は、その名目も足して上限をかける（五十日の建玉は数えない＝これから建てる分なので）
+    other = ms and not ms["only_gotobi"]
+    risk_pct = gotobi_risk_pct()
+    cap = lot_cap(stop, risk_pct, eq, float(ask), used_need_yen=ms["need_yen"] if other else 0.0,
+                  value_yen=ms["value_yen"] if other else None) if (eq and ask) else {"units": 0}
+    units = cap["units"]
     v = next((x for x in (bt.get("gotobi_risk") or {}).get("variants") or [] if x.get("stop") == pick.get("stop")), {})
     avg = (((v.get("judge") or {}).get("all") or {}).get("avg_pips")
            or ((bt.get("gotobi") or {}).get("all") or {}).get("avg_pips"))
@@ -4517,7 +4576,8 @@ def gotobi_plan(ticker):
     return {"stop": stop, "tp": tp, "units": units, "ask": ask, "equity": round(eq),
             "sl_now": round(float(ask) - stop * PIP_SIZE, 3) if ask else None,
             "tp_now": round(float(ask) + float(tp) * PIP_SIZE, 3) if (ask and tp) else None,
-            "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg,
+            "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg, "risk_pct": risk_pct,
+            "by_lev": cap.get("by_lev"), "eff_lev_cap": RISK_RULES["eff_lev_cap"],
             "winrate": oco.get("winrate")}
 
 

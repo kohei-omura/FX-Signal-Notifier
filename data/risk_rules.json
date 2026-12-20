@@ -1,0 +1,10 @@
+{
+  "leverage": 25,
+  "eff_lev_cap": 15,
+  "margin_warn_pct": 150,
+  "margin_alert_pct": 120,
+  "gotobi_risk_pct": 2,
+  "risk_choices": [1, 2, 3, 5],
+  "lot_step": 1000,
+  "note": "ロットと証拠金の決まりの正本。エンジン(fx_signal.py)と画面(index.html)の両方がこれを読む。eff_lev_cap=全建玉の名目÷(資金+含み損益)の上限（15倍＝維持率約167%）。gotobi_risk_pct=五十日の1回の損切りで失ってよい資金の%の既定（画面で1/2/3/5%に変えられる）"
+}
