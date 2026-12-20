@@ -6794,6 +6794,25 @@ class GotobiTest(unittest.TestCase):
         self.assertIn(D(2024, 12, 25), g2)
         self.assertNotIn(D(2025, 1, 3), g2)
 
+    def test_stress_break_even_premium_and_year_end(self):
+        """事前登録（2026-12-20）のコスト耐性・上乗せ・年末年始が、決めた式どおりに出るか。"""
+        D, G = datetime.date, self.G
+        self.assertTrue(G.in_year_end(D(2024, 12, 24)) and G.in_year_end(D(2025, 1, 7)))
+        self.assertFalse(G.in_year_end(D(2024, 12, 23)) or G.in_year_end(D(2025, 1, 8)))
+        self.assertTrue(G.in_year_end(D(2024, 12, 30), wide=False))
+        self.assertFalse(G.in_year_end(D(2024, 12, 25), wide=False))
+        j = {"all": {"avg_pips": 2.9, "ci_lo": 1.9}, "first_half": {"avg_pips": 2.7},
+             "second_half": {"avg_pips": 3.1}, "recent5": {"avg_pips": 3.6}}
+        self.assertEqual(G.break_even(j), {"zero_avg": 2.9, "lose_confirm": 1.9})
+        rows = [(D(2010, 1, 5), 3.0), (D(2020, 1, 5), 1.0)]
+        self.assertEqual(G._shift(rows, 0.5), [(D(2010, 1, 5), 2.5), (D(2020, 1, 5), 0.5)])
+        g = [(D(2004 + i, 1, 5), 3.0 + (i % 3)) for i in range(20)]
+        c = [(D(2004 + i, 1, 6), 0.5 + (i % 3)) for i in range(20)]
+        pr = G.premium(g, c)
+        self.assertAlmostEqual(pr["all"]["diff"], 2.5, places=3)
+        self.assertTrue(pr["confirmed"])
+        self.assertFalse(G.premium(c, g)["confirmed"])
+
     class Src:
         def __init__(self, px):
             self.px = px                                          # {(date, (h, m)): 価格}

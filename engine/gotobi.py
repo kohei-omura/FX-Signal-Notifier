@@ -351,5 +351,142 @@ def main_oco():
     print("[選んだもの]", res["pick"])
 
 
+# ===== コストの耐性・五十日だけの上乗せ・円安期を除いた確認・年末年始（事前登録 2026-12-20。結果を見る前にコミット。後から変えない） =====
+#   第三者レビュー（Gemini）の指摘への答え。新しい手法を探すのではなく、確定した五十日が本物かを厳しく見直すだけ。1回だけ回す
+#   A. コスト耐性: 今のコスト（0.2銭）に、往復ぶんの追加コスト 0.0 / 0.5 / 1.0 / 1.5 / 2.0 銭（＝pips）を1回ごとに足して引く
+#      （8:00 前後のスプレッドの広がり・約定の滑り・昔の広いスプレッドの代わり）。
+#      対象は 時間決済（8:00→9:55）と、今アプリで使う OCO（TP50 / SL30）の2つ。判定は勝ち確定の3条件のまま
+#      損益分岐コスト: 「平均が0になる追加コスト」と「3条件のどれかが崩れる追加コスト」（= 区間の下限・前半・後半・直近5年の最小）
+#   B. 五十日だけの上乗せ: 五十日の平均 − 五十日でない営業日の平均（同じ時刻・同じコスト）。95%区間は Welch。
+#      上乗せが確定 = 区間の下限 > 0 かつ 前半・後半（時刻の中央で分ける）とも差 > 0
+#   C. 円安が強かった 2022-01-01〜2024-12-31 を抜いた残りで、勝ち確定の3条件をもう一度（時間決済）
+#   D. 年末年始（外の根拠: 参加者が減りスプレッドが広がる時期）。主の窓 = 12/24〜1/7 の五十日、参考の窓 = 12/30〜1/3
+#      年末年始を外すと決める条件: 主の窓の平均 ≦ 0（時間決済）かつ 主の窓を外した残りで勝ち確定の3条件を満たす。
+#      満たさなければ今のまま（年末年始も取引する）。最大の逆行（MAE）の95%点・最悪の負けも並べる（判定には使わない）
+STRESS_COSTS = (0.0, 0.5, 1.0, 1.5, 2.0)
+YEN_BULL = (datetime.date(2022, 1, 1), datetime.date(2024, 12, 31))
+STRESS_OCO = (50, 30)
+
+
+def in_year_end(d, wide=True):
+    """年末年始か。wide=True は主の窓（12/24〜1/7）、False は参考の窓（12/30〜1/3）。"""
+    lo, hi = ((12, 24), (1, 7)) if wide else ((12, 30), (1, 3))
+    md = (d.month, d.day)
+    return md >= lo or md <= hi
+
+
+def _shift(rows, c):
+    return [(d, x - c) for d, x in rows]
+
+
+def break_even(j):
+    """勝ち確定の3条件が崩れる追加コストと、平均が0になる追加コスト（コストは1回ごとに一定で引くので引き算で出る）。"""
+    a = j.get("all") or {}
+    parts = [a.get("ci_lo")] + [(j.get(k) or {}).get("avg_pips") for k in ("first_half", "second_half", "recent5")]
+    parts = [p for p in parts if p is not None]
+    return {"zero_avg": a.get("avg_pips"), "lose_confirm": round(min(parts), 3) if parts else None}
+
+
+def premium(g, ctrl):
+    """五十日 − 五十日でない営業日（Welch の95%区間・前半後半の差）。"""
+    def ms(rows):
+        xs = [x for _, x in rows]
+        n = len(xs)
+        if n < 3:
+            return None
+        m = sum(xs) / n
+        return m, sum((x - m) ** 2 for x in xs) / (n - 1), n
+
+    def diff(a, b):
+        A, B = ms(a), ms(b)
+        if not A or not B:
+            return None
+        se = math.sqrt(A[1] / A[2] + B[1] / B[2])
+        dm = A[0] - B[0]
+        return {"diff": round(dm, 3), "ci_lo": round(dm - 1.96 * se, 3), "ci_hi": round(dm + 1.96 * se, 3), "n_g": A[2], "n_c": B[2]}
+    allr = sorted(g + ctrl)
+    mid = allr[0][0] + (allr[-1][0] - allr[0][0]) / 2
+    a = diff(g, ctrl)
+    h1 = diff([r for r in g if r[0] < mid], [r for r in ctrl if r[0] < mid])
+    h2 = diff([r for r in g if r[0] >= mid], [r for r in ctrl if r[0] >= mid])
+    ok = bool(a and h1 and h2 and a["ci_lo"] > 0 and h1["diff"] > 0 and h2["diff"] > 0)
+    return {"confirmed": ok, "all": a, "first_half": h1, "second_half": h2}
+
+
+def _tail(rows, maes):
+    xs = [x for _, x in rows]
+    if not xs:
+        return {"n": 0}
+    m = sorted(maes)
+    return {"n": len(xs), "avg_pips": round(sum(xs) / len(xs), 3), "worst": round(min(xs), 1),
+            "mae_p95": round(m[min(len(m) - 1, int(len(m) * .95))], 1) if m else None, "max_dd_pips": round(_max_dd(xs), 1)}
+
+
+def stress_report(src, off, start=FROM, end=TO):
+    gd = set(gotobi_days(start, end, off))
+    g, ctrl, oco, mae = [], [], [], {}
+    d = start
+    while d <= end:
+        if not off(d):
+            x = trade(src, d)
+            if x is not None:
+                (g if d in gd else ctrl).append((d, x))
+                if d in gd:
+                    y = trade_with_oco(src, d, *STRESS_OCO)
+                    if y is not None:
+                        oco.append((d, y))
+                    w = trade_with_stop(src, d, None)
+                    mae[d] = w[1] if w else 0.0
+        d += datetime.timedelta(days=1)
+    cost = {}
+    for name, rows in (("time", g), ("oco", oco)):
+        tab = []
+        for c in STRESS_COSTS:
+            j = judge(_shift(rows, c))
+            tab.append({"extra": c, "confirmed": j["confirmed"], "avg_pips": j["all"].get("avg_pips"),
+                        "ci_lo": j["all"].get("ci_lo"), "ci_hi": j["all"].get("ci_hi"),
+                        "first_half": j["first_half"].get("avg_pips"), "second_half": j["second_half"].get("avg_pips"),
+                        "recent5": j["recent5"].get("avg_pips")})
+        cost[name] = {"table": tab, "break_even": break_even(judge(rows))}
+    ex = [r for r in g if not (YEN_BULL[0] <= r[0] <= YEN_BULL[1])]
+    out = {"cost": cost, "premium": premium(g, ctrl), "ex_yen_bull": judge(ex), "ex_yen_bull_n_removed": len(g) - len(ex)}
+    ye = {}
+    for key, wide in (("main", True), ("ref", False)):
+        inn = [r for r in g if in_year_end(r[0], wide)]
+        rest = [r for r in g if not in_year_end(r[0], wide)]
+        ye[key] = {"window": "12/24〜1/7" if wide else "12/30〜1/3",
+                   "in": _tail(inn, [mae[d] for d, _ in inn]), "rest": _tail(rest, [mae[d] for d, _ in rest]),
+                   "rest_judge": judge(rest)}
+    m = ye["main"]
+    ye["exclude"] = bool(m["in"].get("n") and m["in"]["avg_pips"] <= 0 and m["rest_judge"]["confirmed"])
+    out["year_end"] = ye
+    out["rule"] = ("事前登録（2026-12-20）: 追加コスト0〜2銭で3条件を再判定。五十日−非五十日をWelchで。"
+                   "2022〜2024を抜いて再判定。年末年始(12/24〜1/7)の平均≦0かつ残りで確定なら年末年始を外す")
+    return out
+
+
+def main_stress():
+    import dukascopy as D
+    res = stress_report(D.Source(), jp_bank_holiday_fn())
+    res["generated_at"] = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")
+    path = os.path.join(HERE, "..", "data", "backtest.json")
+    with open(path, encoding="utf-8") as f:
+        bt = json.load(f)
+    bt["gotobi_stress"] = res
+    import fx_signal as F
+    F.write_json(path, bt)
+    for k, v in res["cost"].items():
+        for t in v["table"]:
+            print(f"[コスト {k} +{t['extra']}] {t['avg_pips']} [{t['ci_lo']}〜{t['ci_hi']}] 前{t['first_half']} 後{t['second_half']} 直近{t['recent5']} 確定={t['confirmed']}")
+        print(f"[損益分岐 {k}]", v["break_even"])
+    print("[上乗せ]", res["premium"])
+    e = res["ex_yen_bull"]
+    print(f"[2022〜2024を除く] 確定={e['confirmed']} {e['all']} 前{e['first_half'].get('avg_pips')} 後{e['second_half'].get('avg_pips')}")
+    for k in ("main", "ref"):
+        y = res["year_end"][k]
+        print(f"[年末年始 {y['window']}] 中{y['in']} 外{y['rest']} 外で確定={y['rest_judge']['confirmed']}")
+    print("[年末年始を外す]", res["year_end"]["exclude"])
+
+
 if __name__ == "__main__":
-    {"risk": main_risk, "oco": main_oco}.get(os.environ.get("GOTOBI_TASK"), main)()
+    {"risk": main_risk, "oco": main_oco, "stress": main_stress}.get(os.environ.get("GOTOBI_TASK"), main)()

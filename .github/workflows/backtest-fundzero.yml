@@ -1,0 +1,86 @@
+name: Backtest 5 years with fundamental score = 0 (pre-registered)
+
+# ファンダ点（FUND_BIAS）を全部0にして、swing・mtf の5年検証が同じ結果になるかを1回だけ確かめる（手動）。
+# 判定の決まりは engine/backtest.py の zero_fund() の上（2026-12-20 に結果を見る前にコミット）。
+# 結果は backtest.json の "fund_zero" に入る（hist5 はそのまま）。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  compute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [swing, mtf]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - name: Run 5-year backtest with FUND_BIAS = 0 (${{ matrix.mode }})
+        env:
+          BACKTEST_MODES: hist5
+          HIST_MODES: ${{ matrix.mode }}
+          HIST_OUT: fz_${{ matrix.mode }}.json
+          FUND_ZERO: "1"
+        run: python engine/backtest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fz-${{ matrix.mode }}
+          path: fz_${{ matrix.mode }}.json
+          retention-days: 7
+
+  merge:
+    needs: compute
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fz-*
+          path: parts
+          merge-multiple: true
+      - name: Merge into backtest.json (fund_zero) and push
+        run: |
+          ls parts || true
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            for f in parts/*.json; do python engine/backtest.py merge-sweep "$f" fund_zero; done
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: 5-year backtest with fundamental score 0 (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0

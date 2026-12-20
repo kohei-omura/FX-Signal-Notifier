@@ -506,12 +506,28 @@ def run_hist(mode, source=None, symbols=None, keep=None):
     return res
 
 
+# ===== ファンダ点を0にした再現性の確認（事前登録 2026-12-20。結果を見る前にコミット。後から変えない） =====
+#   第三者レビューの指摘: ファンダ点（FUND_BIAS: USD/JPY +0.5 等）は「今の金利差・円安」を前提にした固定値なので、
+#   過去の検証に入れると未来の相場観を先に混ぜたことになる（2003〜2021年の検証も同じ値を使っていた）。
+#   確かめ方: FUND_ZERO=1 で FUND_BIAS を全部0にし、5年検証（hist5 と同じ期間・コスト・出口）で swing と mtf を1回だけ回す。
+#     swing は 2026-11-01 から向きを tech だけで決めている（judge="tech"）ので、ほぼ同じになるはず。
+#     mtf は total = 0.85×tech + 0.15×fund なので、USD/JPY は +0.075 の買い寄りの下駄が消える。
+#   判定（採否ではなく診断）: 「ファンダ点に頼っていない」と言えるのは、アプリの降り方(advice)で
+#     判定（verdict）が hist5 と同じ かつ 平均Rの差が hist5 の95%区間の半幅以内 の時だけ。
+#     頼っていたら、そのモードの過去の成績はファンダ点込みの数字として扱い、ナビの説明にそう書く
+def zero_fund():
+    """FUND_BIAS を全部0にする（過去の検証に今の相場観を混ぜないための確認用）。"""
+    F.FUND_BIAS = {k: 0.0 for k in F.FUND_BIAS}
+
+
 def main_hist():
     """BACKTEST_MODES=hist5 HIST_MODES=mtf,day ... で呼ばれる（週1回の別ジョブ）。
        結果は HIST_OUT（既定 hist5_<モード>.json）に書き、まとめるのは merge_hist()。"""
     import dukascopy
     src = dukascopy.install(F)
     modes = [m.strip() for m in os.environ.get("HIST_MODES", "mtf,swing,day,scalp").split(",") if m.strip()]
+    if os.environ.get("FUND_ZERO") == "1":
+        zero_fund()
     out = {}
     for m in modes:
         r = run_hist(m, src)
@@ -1059,7 +1075,7 @@ def merge_previous(out, path):
         out.setdefault("long", {}).setdefault(m, v)
     for m, v in (prev.get("hist5") or {}).items():          # 5年検証も週1回
         out.setdefault("hist5", {}).setdefault(m, v)
-    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest", "oldtest2", "gotobi", "gotobi_risk", "anomalies", "tsmom9", "gotobi_oco"):   # 手動で回す5年検証
+    for key in ("sl_sweep", "tp_ext", "limit_entry", "intervention", "monthday", "oldtest", "oldtest2", "gotobi", "gotobi_risk", "anomalies", "tsmom9", "gotobi_oco", "gotobi_stress", "fund_zero"):   # 手動で回す5年検証
         for m, v in (prev.get(key) or {}).items():
             out.setdefault(key, {}).setdefault(m, v)
     return out
