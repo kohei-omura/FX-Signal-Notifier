@@ -2687,7 +2687,7 @@ def stamp_new_entries(data):
 def gotobi_window(now=None):
     """五十日の 7:00〜9:55 JST か（この間に「ATRで自動」で建てたドル円の買いは五十日として扱う）。"""
     now = now or datetime.datetime.now(JST)
-    return (7, 0) <= (now.hour, now.minute) < (9, 55) and is_gotobi(now.date())
+    return (7, 0) <= (now.hour, now.minute) < (9, 55) and gotobi_trade_day(now.date())
 
 
 def mark_gotobi(p, plan=None):
@@ -4536,12 +4536,32 @@ def ensure_gotobi_days(today=None):
     return True
 
 
+# 年末年始（12/24〜1/7）の五十日は取引しない。事前登録（2026-12-20, docs/prereg/2026-12-20_review.md）の決まりで
+# 「その窓の平均≦0（23年64回で −0.13pips）かつ外した残りで勝ち確定」を満たしたため。通知もカードも出さない
+GOTOBI_SKIP_YEAR_END = True
+
+
+def gotobi_trade_day(d, off=None):
+    """五十日で、しかも取引する日か（年末年始は見送り）。"""
+    import gotobi as G
+    return is_gotobi(d, off) and not (GOTOBI_SKIP_YEAR_END and G.in_year_end(d))
+
+
+def gotobi_skipped(today, off=None, days=45):
+    """today から days 日のうち、年末年始のため見送る五十日（画面に出す）。"""
+    import gotobi as G
+    off = off or _gotobi_off()
+    if not GOTOBI_SKIP_YEAR_END:
+        return []
+    return [d for d in G.gotobi_days(today, today + datetime.timedelta(days=days), off) if G.in_year_end(d)]
+
+
 def next_gotobi(today, off=None):
-    """today 以降で一番近い五十日（今日が五十日なら今日）。"""
+    """today 以降で一番近い、取引する五十日（今日がそうなら今日）。年末年始の五十日は飛ばす。"""
     import gotobi as G
     off = off or _gotobi_off()
     days = G.gotobi_days(today - datetime.timedelta(days=3), today + datetime.timedelta(days=45), off)
-    return next((d for d in days if d >= today), None)
+    return next((d for d in days if d >= today and not (GOTOBI_SKIP_YEAR_END and G.in_year_end(d))), None)
 
 
 def gotobi_plan(ticker):
@@ -4613,7 +4633,7 @@ def gotobi_tick(now, ticker, market_open, line=None, mail=None):
     """五十日なら、決まった時間帯の最初の回に1回だけ送る。戻り値: 画面に出す情報（五十日でなければ None）。"""
     line = line or notify_line; mail = mail or notify_mail
     d = now.date()
-    if not market_open or now.hour >= 10 or not is_gotobi(d):
+    if not market_open or now.hour >= 10 or not gotobi_trade_day(d):
         return None
     pl = gotobi_plan(ticker)
     path = GOTOBI_SENT_FILE
@@ -4672,7 +4692,8 @@ def main():
         _GOTOBI = gotobi_tick(_now, ticker, market_open)
         ensure_gotobi_days(_now.date())
         _nd = next_gotobi(_now.date() + datetime.timedelta(days=1 if _now.hour >= 10 else 0))
-        _GOTOBI_NEXT = dict(gotobi_plan(ticker), date=_nd.isoformat()) if _nd else None
+        _sk = [x.isoformat() for x in gotobi_skipped(_now.date())]
+        _GOTOBI_NEXT = dict(gotobi_plan(ticker), date=_nd.isoformat(), skipped=_sk) if _nd else None
     except Exception as e:
         _GOTOBI = _GOTOBI_NEXT = None
         warn(f"五十日の通知を作れませんでした: {e}", tag="gotobi")

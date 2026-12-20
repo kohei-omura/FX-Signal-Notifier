@@ -8443,11 +8443,23 @@ class GotobiNotifyTest(RunTestCase):
         pl = F.gotobi_plan({})
         self.assertEqual(pl["units"], 6000); self.assertAlmostEqual(pl["sl_now"], 154.702)
 
+    def test_year_end_gotobi_is_skipped(self):
+        """事前登録（2026-12-20）で年末年始（12/24〜1/7）を外すと決まった。通知も次の五十日も飛ばす。"""
+        D = datetime.date
+        off = lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
+        self.assertFalse(F.gotobi_trade_day(D(2026, 12, 25), off))
+        self.assertTrue(F.gotobi_trade_day(D(2026, 12, 18), off))
+        self.assertEqual(F.next_gotobi(D(2026, 12, 20), off), D(2027, 1, 8))
+        self.assertEqual(F.gotobi_skipped(D(2026, 12, 20), off), [D(2026, 12, 25), D(2026, 12, 30), D(2027, 1, 5)])
+        self.assertIsNone(self.tick(2026, 12, 25, 7, 32))
+        self.assertEqual(self.sent, [], "年末年始の五十日に通知している")
+
     def test_next_gotobi(self):
         off = lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
         self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 6), off), datetime.date(2026, 12, 10))
         self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 10), off), datetime.date(2026, 12, 10))
-        self.assertEqual(F.next_gotobi(datetime.date(2026, 12, 26), off), datetime.date(2026, 12, 30), "12/31(休)→30日")
+        self.assertTrue(F.is_gotobi(datetime.date(2026, 12, 30), off), "12/31(休)→30日")
+        self.assertEqual(F.next_gotobi(datetime.date(2026, 11, 26), off), datetime.date(2026, 11, 30))
 
     def test_gotobi_position_gets_no_other_mode_advice(self):
         pos = {"id": "g1", "symbol": "USD_JPY", "side": "long", "entry": 155.0, "lot": 14000, "tp_pips": 50,

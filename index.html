@@ -1971,6 +1971,9 @@ function renderGotobi(){
     +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--cyan,#38d6f5)">🗓 五十日</b>'
     +'<span class="chip">次は '+M+'/'+D+'('+wd+')'+(days===0?' 今日':days===1?' 明日':' あと'+days+'日')+'</span>'
     +'<span class="chip">8:00 買い → 9:55 決済</span></div>'
+    +((nx.skipped||[]).length?'<div class="er" style="font-size:12px;margin-top:6px;color:var(--gold)">⏸ 年末年始は見送り：'
+      +nx.skipped.map(x=>{const[,mm,dd]=String(x).split('-').map(Number);return mm+'/'+dd;}).join('・')
+      +'（23年で平均−0.1pips。事前に決めた基準で除外）</div>':'')
     +'<div class="er" style="font-size:12px;line-height:1.75;margin-top:6px;opacity:.9">ドル円 '+escHtml(lotTxt(nx))+'・'+ocoTxt(nx)
     +'<br><span style="opacity:.75">'+escHtml(stat(nx))+'。前の朝7:30ごろにLINEでお知らせします</span><br>'+gotobiRiskSel()+'</div></div>';
 }
