@@ -7461,8 +7461,8 @@ class LineReserveTest(RunTestCase):
 
     def test_filter_keeps_only_important_when_low(self):
         parts = ["entry", "🔒lock", "（再送・前回はLINEに届きませんでした）\n🔒old"]
-        self.assertEqual(F.line_reserve_filter(parts, ["🔒lock"], (189, 200)), (parts, 0))
-        self.assertEqual(F.line_reserve_filter(parts, ["🔒lock"], (190, 200)), (parts[1:], 1))
+        self.assertEqual(F.line_reserve_filter(parts, ["🔒lock"], (189, 200), reserve=10), (parts, 0))
+        self.assertEqual(F.line_reserve_filter(parts, ["🔒lock"], (190, 200), reserve=10), (parts[1:], 1))
         self.assertEqual(F.line_reserve_filter(parts, ["🔒lock"], None), (parts, 0), "数が分からない時は止めない")
 
     def _run(self, quota):
@@ -7935,7 +7935,7 @@ class LineBudgetTest(RunTestCase):
         self.assertEqual(F._weekdays_left(datetime.date(2026, 12, 26)), 4)   # 土曜→28〜31日
         lq = {"used": 0, "limit": 200, "day": "2026-12-01", "day_start": 0}
         b = F.line_day_budget(lq, d)
-        self.assertEqual(b["budget"], (200 - F.LINE_RESERVE) // 23)
+        self.assertEqual(b["budget"], (200 - F.line_reserve(d)) // 23)
         self.assertTrue(b["entry_ok"])
         b = F.line_day_budget(dict(lq, used=8), d)
         self.assertEqual((b["today"], b["entry_ok"]), (8, False))
@@ -8320,16 +8320,58 @@ class MarginRatioTest(RunTestCase):
         alone = F.gotobi_plan(self.TK)["units"]
         F._MARGIN = F.margin_status({"positions": [dict(self.POS, lot=5000)]}, self.TK)
         withother = F.gotobi_plan(self.TK)["units"]
-        self.assertEqual(alone, 14000)
-        self.assertLess(withother, alone, "ほかの建玉の証拠金を引いていない")
-        self.assertEqual(withother, int((F._MARGIN["value_yen"] - F._MARGIN["need_yen"]) * 25 / 160.002 // 1000 * 1000))
+        self.assertEqual(alone, 6000)                                   # 既定2%。実効15倍の上限(8,000)より小さい
+        self.assertLess(withother, alone, "ほかの建玉の名目を足していない")
+        ms = F._MARGIN
+        self.assertEqual(withother, int((ms["value_yen"] * 15 - ms["need_yen"] * 25) / 160.002 // 1000 * 1000))
+
+    def test_gotobi_risk_pct_follows_the_app_choice(self):
+        self.addCleanup(setattr, F, "_MARGIN", None)
+        self.write(F.data_path("account.json"), {"equity": 90143, "gotobi_risk_pct": 5})
+        self.assertEqual(F.gotobi_risk_pct(), 5.0)
+        pl = F.gotobi_plan(self.TK)
+        self.assertEqual(pl["units"], 8000, "5%でも実効レバレッジ15倍で止めていない")   # 5%なら15,000だが15倍の上限
+        self.write(F.data_path("account.json"), {"equity": 90143, "gotobi_risk_pct": 7})
+        self.assertEqual(F.gotobi_risk_pct(), 2.0, "選べない値をそのまま使っている")
+
+    def test_lot_cap_is_the_same_in_engine_and_screen(self):
+        """ロットの計算は1つ（engine の lot_cap と画面の lotCap）。同じ入力で同じ数を返すか、node で実際に回して比べる。"""
+        import shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node が無い")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        js = src[src.index("// LOTCAP-BEGIN"):src.index("// LOTCAP-END")]
+        with open(os.path.join(ROOT, "data", "risk_rules.json"), encoding="utf-8") as f:
+            rules = json.load(f)
+        for k in ("leverage", "eff_lev_cap", "margin_warn_pct", "gotobi_risk_pct", "lot_step"):
+            self.assertIn(f"{k}:{rules[k]}", src, f"画面の既定値 {k} が risk_rules.json とずれている")
+        self.assertEqual(rules["margin_warn_pct"], F.MARGIN_SAFE_PCT)
+        cases = [(sl, rp, eq, px, used, val) for sl in (0, 12.5, 30, 80) for rp in (1, 2, 5)
+                 for eq in (0, 50000, 90481, 1234567) for px in (0.65, 107.3, 157.512, 206.5)
+                 for used, val in ((0, None), (20000, 88000), (60000, 70000))]
+        code = ("const RISK_RULES=" + json.dumps(rules) + ";\n" + js
+                + "\nconst C=" + json.dumps(cases) + ";console.log(JSON.stringify(C.map(c=>lotCap(c[0],c[1],c[2],c[3],c[4],c[5]))));")
+        out = json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+        for c, j in zip(cases, out):
+            self.assertEqual(F.lot_cap(*c, rules=rules), j, f"エンジンと画面でロットがずれる: {c}")
+
+    def test_guards_on_screen(self):
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        i = src.index("let lotBox='';")
+        self.assertIn("unverifiedPos()", src[i:i + 200], "SL・数量が未登録の建玉があっても推奨を出している")
+        self.assertIn("const LOSING_MODES=['scalp','day'];", src)
+        self.assertIn("!LOSING_MODES.includes(x)", src, "負け確定のモードを既定で隠していない")
+        self.assertIn("gotobi_risk_pct:gotobiRisk()", src, "五十日のリスクの選択をエンジンへ渡していない")
 
     def test_screen_keeps_150_and_warns(self):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("const MARGIN_SAFE_PCT=150;", src)
         i = src.index("function recLot(")
-        self.assertIn("MARGIN_SAFE_PCT/100", src[i:i + 900], "推奨の「最大」が維持率100%（追証ライン）のまま")
+        self.assertIn("lotCap(slPips,RISK.risk,RISK.cap,price,PL.used", src[i:i + 1200], "推奨の「最大」が共通の lotCap を通っていない")
         self.assertIn("追証ライン", src)
         j = src.index("async function addPos(")
         self.assertIn("pos.strategy!=='gotobi'&&PL.eq&&rate!=null&&rate<MARGIN_SAFE_PCT", src[j:j + 6000])
@@ -8367,7 +8409,7 @@ class GotobiNotifyTest(RunTestCase):
         self.assertIsNotNone(self.tick(2026, 12, 10, 7, 32))
         self.assertEqual([k for k, _ in self.sent], ["line", "mail"])
         msg = self.sent[0][1]
-        self.assertIn("8:00に ドル円を【買い】14,000通貨", msg)            # 5%=4,507円→15,000 だが25倍の上限 14,000
+        self.assertIn("8:00に ドル円を【買い】6,000通貨", msg)             # 既定2%=1,803円÷30pips→6,000（実効15倍の上限は8,000）
         self.assertIn("逆指値（損切り）＝買った値段の30pips下（今の値段なら 154.702）", msg)
         self.assertIn("指値（利確）＝買った値段の50pips上（今の値段なら 155.502）", msg)
         self.assertIn("1回平均 +2.6pips・勝率59%", msg)
@@ -8399,7 +8441,7 @@ class GotobiNotifyTest(RunTestCase):
         F.STATUS_FILE = F.data_path("status.json")              # 一時フォルダの中（本物の status.json を書き換えない）
         self.write(F.STATUS_FILE, {"pairs": [{"symbol": "USD_JPY", "bid": 155.0, "ask": 155.002}]})
         pl = F.gotobi_plan({})
-        self.assertEqual(pl["units"], 14000); self.assertAlmostEqual(pl["sl_now"], 154.702)
+        self.assertEqual(pl["units"], 6000); self.assertAlmostEqual(pl["sl_now"], 154.702)
 
     def test_next_gotobi(self):
         off = lambda d: d.weekday() >= 5 or (d.month == 12 and d.day == 31) or (d.month == 1 and d.day <= 3)
