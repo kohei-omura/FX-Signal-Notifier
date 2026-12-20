@@ -50949,5 +50949,588 @@
     },
     "rule": "事前登録（2026-12-06）: SL30固定、TP 10/15/20/30/50。勝ち確定の3条件を満たす中で平均pipsが最大のTP",
     "generated_at": "2026-12-06 21:24 JST"
+  },
+  "gotobi_stress": {
+    "cost": {
+      "time": {
+        "table": [
+          {
+            "extra": 0.0,
+            "confirmed": true,
+            "avg_pips": 2.933,
+            "ci_lo": 1.969,
+            "ci_hi": 3.896,
+            "first_half": 2.699,
+            "second_half": 3.167,
+            "recent5": 3.632
+          },
+          {
+            "extra": 0.5,
+            "confirmed": true,
+            "avg_pips": 2.433,
+            "ci_lo": 1.469,
+            "ci_hi": 3.396,
+            "first_half": 2.199,
+            "second_half": 2.667,
+            "recent5": 3.132
+          },
+          {
+            "extra": 1.0,
+            "confirmed": true,
+            "avg_pips": 1.933,
+            "ci_lo": 0.969,
+            "ci_hi": 2.896,
+            "first_half": 1.699,
+            "second_half": 2.167,
+            "recent5": 2.632
+          },
+          {
+            "extra": 1.5,
+            "confirmed": true,
+            "avg_pips": 1.433,
+            "ci_lo": 0.469,
+            "ci_hi": 2.396,
+            "first_half": 1.199,
+            "second_half": 1.667,
+            "recent5": 2.132
+          },
+          {
+            "extra": 2.0,
+            "confirmed": false,
+            "avg_pips": 0.933,
+            "ci_lo": -0.031,
+            "ci_hi": 1.896,
+            "first_half": 0.699,
+            "second_half": 1.167,
+            "recent5": 1.632
+          }
+        ],
+        "break_even": {
+          "zero_avg": 2.933,
+          "lose_confirm": 1.969
+        }
+      },
+      "oco": {
+        "table": [
+          {
+            "extra": 0.0,
+            "confirmed": true,
+            "avg_pips": 2.567,
+            "ci_lo": 1.712,
+            "ci_hi": 3.421,
+            "first_half": 2.09,
+            "second_half": 3.045,
+            "recent5": 3.73
+          },
+          {
+            "extra": 0.5,
+            "confirmed": true,
+            "avg_pips": 2.067,
+            "ci_lo": 1.212,
+            "ci_hi": 2.921,
+            "first_half": 1.59,
+            "second_half": 2.545,
+            "recent5": 3.23
+          },
+          {
+            "extra": 1.0,
+            "confirmed": true,
+            "avg_pips": 1.567,
+            "ci_lo": 0.712,
+            "ci_hi": 2.421,
+            "first_half": 1.09,
+            "second_half": 2.045,
+            "recent5": 2.73
+          },
+          {
+            "extra": 1.5,
+            "confirmed": true,
+            "avg_pips": 1.067,
+            "ci_lo": 0.212,
+            "ci_hi": 1.921,
+            "first_half": 0.59,
+            "second_half": 1.545,
+            "recent5": 2.23
+          },
+          {
+            "extra": 2.0,
+            "confirmed": false,
+            "avg_pips": 0.567,
+            "ci_lo": -0.288,
+            "ci_hi": 1.421,
+            "first_half": 0.09,
+            "second_half": 1.045,
+            "recent5": 1.73
+          }
+        ],
+        "break_even": {
+          "zero_avg": 2.567,
+          "lose_confirm": 1.712
+        }
+      }
+    },
+    "premium": {
+      "confirmed": true,
+      "all": {
+        "diff": 2.301,
+        "ci_lo": 1.178,
+        "ci_hi": 3.424,
+        "n_g": 1646,
+        "n_c": 3979
+      },
+      "first_half": {
+        "diff": 1.777,
+        "ci_lo": 0.248,
+        "ci_hi": 3.305,
+        "n_g": 824,
+        "n_c": 1994
+      },
+      "second_half": {
+        "diff": 2.827,
+        "ci_lo": 1.18,
+        "ci_hi": 4.474,
+        "n_g": 822,
+        "n_c": 1985
+      }
+    },
+    "ex_yen_bull": {
+      "confirmed": true,
+      "all": {
+        "n": 1431,
+        "avg_pips": 2.783,
+        "sd": 18.909,
+        "ci_lo": 1.803,
+        "ci_hi": 3.763,
+        "winrate": 59,
+        "pips_per_year": 173.3
+      },
+      "first_half": {
+        "n": 824,
+        "avg_pips": 2.699,
+        "sd": 19.377,
+        "ci_lo": 1.376,
+        "ci_hi": 4.022,
+        "winrate": 60,
+        "pips_per_year": 193.7
+      },
+      "second_half": {
+        "n": 607,
+        "avg_pips": 2.897,
+        "sd": 18.269,
+        "ci_lo": 1.443,
+        "ci_hi": 4.35,
+        "winrate": 58,
+        "pips_per_year": 153.2
+      },
+      "recent5": {
+        "n": 143,
+        "avg_pips": 3.185,
+        "sd": 22.89,
+        "ci_lo": -0.567,
+        "ci_hi": 6.936,
+        "winrate": 55,
+        "pips_per_year": 91.3
+      },
+      "by_year": {
+        "2003": {
+          "n": 6,
+          "avg_pips": -1.62
+        },
+        "2004": {
+          "n": 70,
+          "avg_pips": 5.59
+        },
+        "2005": {
+          "n": 72,
+          "avg_pips": 4.81
+        },
+        "2006": {
+          "n": 72,
+          "avg_pips": 4.68
+        },
+        "2007": {
+          "n": 72,
+          "avg_pips": -0.16
+        },
+        "2008": {
+          "n": 72,
+          "avg_pips": 3.95
+        },
+        "2009": {
+          "n": 72,
+          "avg_pips": -2.56
+        },
+        "2010": {
+          "n": 71,
+          "avg_pips": 3.67
+        },
+        "2011": {
+          "n": 72,
+          "avg_pips": 6.16
+        },
+        "2012": {
+          "n": 72,
+          "avg_pips": 1.06
+        },
+        "2013": {
+          "n": 72,
+          "avg_pips": 3.38
+        },
+        "2014": {
+          "n": 71,
+          "avg_pips": -0.07
+        },
+        "2015": {
+          "n": 72,
+          "avg_pips": 0.97
+        },
+        "2016": {
+          "n": 72,
+          "avg_pips": 2.15
+        },
+        "2017": {
+          "n": 72,
+          "avg_pips": 5.08
+        },
+        "2018": {
+          "n": 72,
+          "avg_pips": 0.59
+        },
+        "2019": {
+          "n": 71,
+          "avg_pips": 3.33
+        },
+        "2020": {
+          "n": 71,
+          "avg_pips": 4.02
+        },
+        "2021": {
+          "n": 71,
+          "avg_pips": 2.85
+        },
+        "2025": {
+          "n": 71,
+          "avg_pips": 2.83
+        },
+        "2026": {
+          "n": 65,
+          "avg_pips": 3.9
+        }
+      }
+    },
+    "ex_yen_bull_n_removed": 215,
+    "year_end": {
+      "main": {
+        "window": "12/24〜1/7",
+        "in": {
+          "n": 64,
+          "avg_pips": -0.13,
+          "worst": -69.2,
+          "mae_p95": 51.8,
+          "max_dd_pips": 260.0
+        },
+        "rest": {
+          "n": 1582,
+          "avg_pips": 3.057,
+          "worst": -114.2,
+          "mae_p95": 40.0,
+          "max_dd_pips": 311.5
+        },
+        "rest_judge": {
+          "confirmed": true,
+          "all": {
+            "n": 1582,
+            "avg_pips": 3.057,
+            "sd": 19.947,
+            "ci_lo": 2.074,
+            "ci_hi": 4.04,
+            "winrate": 60,
+            "pips_per_year": 210.5
+          },
+          "first_half": {
+            "n": 789,
+            "avg_pips": 2.822,
+            "sd": 19.532,
+            "ci_lo": 1.459,
+            "ci_hi": 4.185,
+            "winrate": 61,
+            "pips_per_year": 193.9
+          },
+          "second_half": {
+            "n": 793,
+            "avg_pips": 3.29,
+            "sd": 20.362,
+            "ci_lo": 1.873,
+            "ci_hi": 4.707,
+            "winrate": 59,
+            "pips_per_year": 227.4
+          },
+          "recent5": {
+            "n": 345,
+            "avg_pips": 3.343,
+            "sd": 24.621,
+            "ci_lo": 0.745,
+            "ci_hi": 5.941,
+            "winrate": 59,
+            "pips_per_year": 231.3
+          },
+          "by_year": {
+            "2003": {
+              "n": 4,
+              "avg_pips": -0.82
+            },
+            "2004": {
+              "n": 67,
+              "avg_pips": 5.28
+            },
+            "2005": {
+              "n": 69,
+              "avg_pips": 4.83
+            },
+            "2006": {
+              "n": 69,
+              "avg_pips": 4.81
+            },
+            "2007": {
+              "n": 69,
+              "avg_pips": 0.26
+            },
+            "2008": {
+              "n": 69,
+              "avg_pips": 4.05
+            },
+            "2009": {
+              "n": 69,
+              "avg_pips": -2.62
+            },
+            "2010": {
+              "n": 68,
+              "avg_pips": 4.06
+            },
+            "2011": {
+              "n": 69,
+              "avg_pips": 6.34
+            },
+            "2012": {
+              "n": 69,
+              "avg_pips": 0.97
+            },
+            "2013": {
+              "n": 69,
+              "avg_pips": 3.16
+            },
+            "2014": {
+              "n": 69,
+              "avg_pips": 0.29
+            },
+            "2015": {
+              "n": 69,
+              "avg_pips": 1.52
+            },
+            "2016": {
+              "n": 70,
+              "avg_pips": 2.65
+            },
+            "2017": {
+              "n": 69,
+              "avg_pips": 6.16
+            },
+            "2018": {
+              "n": 69,
+              "avg_pips": 1.1
+            },
+            "2019": {
+              "n": 68,
+              "avg_pips": 3.47
+            },
+            "2020": {
+              "n": 69,
+              "avg_pips": 4.42
+            },
+            "2021": {
+              "n": 68,
+              "avg_pips": 2.88
+            },
+            "2022": {
+              "n": 69,
+              "avg_pips": 4.93
+            },
+            "2023": {
+              "n": 69,
+              "avg_pips": 3.66
+            },
+            "2024": {
+              "n": 69,
+              "avg_pips": 2.89
+            },
+            "2025": {
+              "n": 69,
+              "avg_pips": 2.26
+            },
+            "2026": {
+              "n": 64,
+              "avg_pips": 3.28
+            }
+          }
+        }
+      },
+      "ref": {
+        "window": "12/30〜1/3",
+        "in": {
+          "n": 17,
+          "avg_pips": 3.2,
+          "worst": -46.1,
+          "mae_p95": 51.8,
+          "max_dd_pips": 97.1
+        },
+        "rest": {
+          "n": 1629,
+          "avg_pips": 2.93,
+          "worst": -114.2,
+          "mae_p95": 40.9,
+          "max_dd_pips": 321.4
+        },
+        "rest_judge": {
+          "confirmed": true,
+          "all": {
+            "n": 1629,
+            "avg_pips": 2.93,
+            "sd": 19.933,
+            "ci_lo": 1.962,
+            "ci_hi": 3.898,
+            "winrate": 60,
+            "pips_per_year": 207.8
+          },
+          "first_half": {
+            "n": 815,
+            "avg_pips": 2.644,
+            "sd": 19.387,
+            "ci_lo": 1.313,
+            "ci_hi": 3.975,
+            "winrate": 60,
+            "pips_per_year": 187.7
+          },
+          "second_half": {
+            "n": 814,
+            "avg_pips": 3.216,
+            "sd": 20.473,
+            "ci_lo": 1.81,
+            "ci_hi": 4.623,
+            "winrate": 59,
+            "pips_per_year": 228.2
+          },
+          "recent5": {
+            "n": 354,
+            "avg_pips": 3.64,
+            "sd": 24.597,
+            "ci_lo": 1.078,
+            "ci_hi": 6.203,
+            "winrate": 59,
+            "pips_per_year": 258.5
+          },
+          "by_year": {
+            "2003": {
+              "n": 5,
+              "avg_pips": -3.3
+            },
+            "2004": {
+              "n": 69,
+              "avg_pips": 5.13
+            },
+            "2005": {
+              "n": 71,
+              "avg_pips": 4.66
+            },
+            "2006": {
+              "n": 72,
+              "avg_pips": 4.68
+            },
+            "2007": {
+              "n": 72,
+              "avg_pips": -0.16
+            },
+            "2008": {
+              "n": 71,
+              "avg_pips": 3.6
+            },
+            "2009": {
+              "n": 71,
+              "avg_pips": -2.69
+            },
+            "2010": {
+              "n": 70,
+              "avg_pips": 4.05
+            },
+            "2011": {
+              "n": 71,
+              "avg_pips": 6.12
+            },
+            "2012": {
+              "n": 72,
+              "avg_pips": 1.06
+            },
+            "2013": {
+              "n": 71,
+              "avg_pips": 3.37
+            },
+            "2014": {
+              "n": 70,
+              "avg_pips": 0.14
+            },
+            "2015": {
+              "n": 71,
+              "avg_pips": 0.95
+            },
+            "2016": {
+              "n": 71,
+              "avg_pips": 2.5
+            },
+            "2017": {
+              "n": 72,
+              "avg_pips": 5.08
+            },
+            "2018": {
+              "n": 72,
+              "avg_pips": 0.59
+            },
+            "2019": {
+              "n": 70,
+              "avg_pips": 3.36
+            },
+            "2020": {
+              "n": 70,
+              "avg_pips": 4.18
+            },
+            "2021": {
+              "n": 70,
+              "avg_pips": 2.88
+            },
+            "2022": {
+              "n": 71,
+              "avg_pips": 5.04
+            },
+            "2023": {
+              "n": 71,
+              "avg_pips": 3.52
+            },
+            "2024": {
+              "n": 71,
+              "avg_pips": 3.59
+            },
+            "2025": {
+              "n": 70,
+              "avg_pips": 2.46
+            },
+            "2026": {
+              "n": 65,
+              "avg_pips": 3.9
+            }
+          }
+        }
+      },
+      "exclude": true
+    },
+    "rule": "事前登録（2026-12-20）: 追加コスト0〜2銭で3条件を再判定。五十日−非五十日をWelchで。2022〜2024を抜いて再判定。年末年始(12/24〜1/7)の平均≦0かつ残りで確定なら年末年始を外す",
+    "generated_at": "2026-12-20 17:19 JST"
   }
 }
