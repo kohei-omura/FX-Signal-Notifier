@@ -5,7 +5,7 @@
 :root{
   --bg:#050913;--panel:#0b1324;--panel2:#08101e;--card:#0b1324;--card2:#08101e;
   --line:#172843;--line2:#22395c;
-  --ink:#e8f2ff;--mut:#8b9dbb;--dim:#5b6d8c;
+  --ink:#e8f2ff;--mut:#9aabc8;--dim:#7487a8;
   --gold:#38d6f5;--gold2:#1f7fd6;
   --cyan:#38d6f5;--cyan2:#7ae6ff;--blue:#3d7bff;
   --up:#4ee0a2;--down:#ff7b8c;
@@ -15,7 +15,7 @@
 html{background:#050913}
 body{background:transparent!important;background-image:none!important}
 body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
-  background:radial-gradient(900px 520px at 80% -10%,rgba(30,110,200,.22),transparent 65%),
+  background:var(--grain,none) 0 0/64px 64px,radial-gradient(900px 520px at 80% -10%,rgba(30,110,200,.22),transparent 65%),
              radial-gradient(700px 600px at -10% 100%,rgba(40,60,200,.18),transparent 60%),
              linear-gradient(180deg,#071023 0%,#050913 45%,#04070f 100%)!important}
 ::selection{background:rgba(56,214,245,.28)}
@@ -84,8 +84,7 @@ html{scroll-behavior:smooth}
 body{padding-bottom:calc(92px + env(safe-area-inset-bottom))!important}
 .dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:70;
   display:flex;gap:4px;padding:5px;border-radius:999px;
-  background:linear-gradient(180deg,rgba(14,26,48,.82),rgba(6,12,26,.9));
-  -webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);
+  background:linear-gradient(180deg,rgba(16,30,54,.97),rgba(6,12,26,.98));
   border:1px solid rgba(122,230,255,.22);
   box-shadow:0 0 0 1px rgba(255,255,255,.04) inset,0 14px 34px -10px rgba(0,0,0,.85),0 0 26px -10px rgba(56,214,245,.45)}
 .dock a{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;border-radius:999px;text-decoration:none;
@@ -161,3 +160,33 @@ a.back{font-size:12px;letter-spacing:.04em}
 
 /* 見出し横のボタンが狭い画面で2行に折れないように */
 .hbtn{white-space:nowrap;flex:none}
+
+/* ══════════ 高精細の仕上げ（2026-12-22）：形と配色はそのまま、縁・文字・奥行きを細かく ══════════ */
+html{-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+body{font-variant-numeric:tabular-nums}
+h1,h2,h3,.sec{text-wrap:balance}
+p,.note,.er,.reasons,.ins-learn{text-wrap:pretty}
+/* カードの縁：上から光が当たったガラスのように、上が明るく下へ消える細い線（形はマスクで抜く） */
+.card,.panel{--ring:122,230,255;position:relative;border-color:transparent!important;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 2px 6px -2px rgba(0,0,0,.55),0 22px 44px -22px rgba(0,0,0,.9)}
+.card[data-sig=buy]{--ring:78,224,162}.card[data-sig=sell]{--ring:255,123,140}
+.card::after,.panel::after{content:"";position:absolute;inset:-1px;height:auto;border-radius:inherit;padding:1px;pointer-events:none;opacity:1;
+  background:linear-gradient(168deg,rgba(var(--ring),.58) 0%,rgba(var(--ring),.2) 24%,rgba(var(--ring),.09) 60%,rgba(var(--ring),.24) 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.card:hover{border-color:transparent!important}
+/* 中の小さな箱は一段くぼませる */
+.entry,.hist,.h5box,.nn-c{box-shadow:0 1px 2px rgba(0,0,0,.35) inset,0 1px 0 rgba(255,255,255,.025)}
+/* 値段は金属のような明暗で */
+.price{background:linear-gradient(180deg,#fff 20%,#cfeeff 95%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+  text-shadow:none}
+/* 主なボタンに上面の光沢 */
+#modesw .hbtn[style*="background"],.btn:not(.ghost):not(.up):not(.down),.dock a.on{
+  background:linear-gradient(180deg,#b9f5ff 0%,#6fdcf8 38%,#27afe8 100%)!important}
+#modesw .hbtn{padding-left:8px;padding-right:8px}
+/* 下のバーの後ろで、文字を静かに消す（バーより下、カードより上） */
+body::after{content:"";position:fixed;z-index:39;left:0;right:0;bottom:0;height:calc(104px + env(safe-area-inset-bottom));pointer-events:none;
+  background:linear-gradient(180deg,rgba(4,8,18,0),rgba(4,8,18,.78) 58%,rgba(4,8,18,.96))}
+/* 縁の細い線は、細かい画面では本当の1ドットに近づける */
+@media (min-resolution:2dppx){header::after,.sub::after,.fxhero::after{transform:scaleY(.6)}}
+@media (prefers-reduced-motion:reduce){.card::after{display:block}}

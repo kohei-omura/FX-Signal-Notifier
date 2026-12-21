@@ -557,8 +557,8 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good{border-color:rgba(78,224,162,.45);background:rgba(78,224,162,.06)}
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
-<link rel="stylesheet" href="theme.css?v=3">
-<script src="fxbg.js?v=2" defer></script>
+<link rel="stylesheet" href="theme.css?v=4">
+<script src="fxbg.js?v=3" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -966,7 +966,7 @@ function clock(){$('#clock').textContent=new Date().toLocaleTimeString('ja-JP',{
   const z=zoneNow();ZONE=z;const el=$('#fxzone');if(el){let cd='';
     if(z.nextGolden!=null){if(z.nextGolden===0)cd=' ・ ◉開催中';else{const mm=Math.round(z.nextGolden/60000),h=Math.floor(mm/60),m=mm%60;cd=` ・ 次のゴールデンまで約${h>0?h+'時間':''}${m}分`;}}
     const cf=z.conf?`<span style="color:var(--gold)">（信頼度:${z.conf}）</span>`:'';
-    el.innerHTML=`<span class="badge ${z.zone==='golden'||z.zone==='gotobi'?'open':''}">${z.icon} ${z.label}</span>${cf}<span style="opacity:.7">${cd}</span>`;}}
+    el.innerHTML=`<span class="badge ${z.zone==='golden'||z.zone==='gotobi'?'open':''}">${z.icon} ${z.label}</span>${cf}<span style="opacity:.8;display:inline-block">${cd}</span>`;}}
 setInterval(clock,1000);clock();
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3200);}
 function togglePanel(id){const el=document.getElementById(id);el.classList.toggle('hide');if(id==='setPanel'&&!el.classList.contains('hide'))fillSet();if(id==='addPanel')lotPreview();}
@@ -3322,7 +3322,7 @@ function applyPachi(){
 // 演出モードトグル＋ミュートUIをヘッダーに差し込む
 function initPachiUI(){
   const brand=document.querySelector('.brand'); if(!brand||document.getElementById('pachiTog')) return;
-  const wrap=document.createElement('span'); wrap.style.cssText='display:inline-flex;gap:6px;margin-left:10px;vertical-align:middle';
+  const wrap=document.createElement('span'); wrap.style.cssText='display:inline-flex;gap:6px;vertical-align:middle';
   const tog=document.createElement('span'); tog.id='pachiTog'; tog.className='pachi-toggle'+(pachiOn()?' on':'');
   tog.innerHTML='🎰 <span>演出'+(pachiOn()?'ON':'OFF')+'</span>';
   tog.onclick=function(){
