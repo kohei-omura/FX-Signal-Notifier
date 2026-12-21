@@ -3844,6 +3844,46 @@ def gotobi_risk_pct():
 MARGIN_SENT_FILE = data_path("margin_alert.json")
 
 
+CARRY_RAW = "https://raw.githubusercontent.com/kohei-omura/Carry-Navi/main/"
+_CARRY = {"need": 0.0, "pnl": 0.0, "n": 0}     # この回の Carry Navi の必要証拠金・含み損益（資金は2つのアプリで1つの財布）
+
+
+def _carry_json(name):
+    """Carry Navi の公開ファイルを読む。読めなければ None（FXの処理は止めない）。"""
+    try:
+        r = requests.get(CARRY_RAW + name, timeout=8)
+        return r.json() if r.status_code == 200 else None
+    except Exception as e:
+        print(f"[INFO] Carry Naviの{name}を読めません（0件として続行）: {e}")
+        return None
+
+
+def carry_margin(pos, status):
+    """Carry Navi の建玉の必要証拠金と含み損益（円）。画面の pool() と同じ数え方（lot は1万通貨、qjpy で円に直す）。"""
+    out = {"need": 0.0, "pnl": 0.0, "n": 0}
+    px = {x.get("symbol"): x for x in ((status or {}).get("pairs") or []) if isinstance(x, dict)}
+    for q in ((pos or {}).get("positions") or []):
+        try:
+            u, entry, c = float(q.get("lot") or 0) * 10000, float(q.get("entry") or 0), px.get(q.get("sym")) or {}
+            now = float(c.get("bid") if c.get("bid") is not None else (c.get("price") or entry))
+            jpy = float(c.get("qjpy") or 1)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if not u or not now:
+            continue
+        out["n"] += 1
+        out["need"] += u * now * jpy / LEVERAGE
+        out["pnl"] += (now - entry) * u * jpy
+    return out
+
+
+def load_carry():
+    pos = _carry_json("carry_positions.json")
+    if not ((pos or {}).get("positions") or []):
+        return carry_margin(None, None)
+    return carry_margin(pos, _carry_json("carry_status.json"))
+
+
 def margin_status(data, ticker, equity=None):
     """保有中の建玉の証拠金維持率。建玉が無い・資金が分からない時は None。
        五十日の建玉は 9:55 に決済する（NYクローズをまたがない）ので、知らせる判定とは別に印を付ける。"""
@@ -3865,19 +3905,42 @@ def margin_status(data, ticker, equity=None):
         except Exception:
             pass
         rows.append({"id": p.get("id"), "symbol": p["symbol"], "lot": lot, "side": p.get("side", "long"),
+                     "entry": p.get("entry"),
                      "gotobi": p.get("strategy") == "gotobi"})
     if not rows or not eq or need <= 0:
         return None
+    fx_need = need
+    need += _CARRY["need"]; pnl += _CARRY["pnl"]
     pct = (eq + pnl) / need * 100
-    # 維持率 MARGIN_SAFE_PCT% に戻すには、必要証拠金をここまで減らす → 全体の数量をこの割合に
-    keep = min(1.0, (eq + pnl) / (MARGIN_SAFE_PCT / 100) / need)
+    # 維持率 MARGIN_SAFE_PCT% に戻すには、必要証拠金をここまで減らす → FXの数量をこの割合に（Carry Navi の分は動かさない）
+    keep = max(0.0, min(1.0, ((eq + pnl) / (MARGIN_SAFE_PCT / 100) - _CARRY["need"]) / fx_need))
+    # 同じ通貨・向き・建値・数量が2つ＝登録の二度押しかもしれない（別々の約定が同じ値になることもあるので、数は減らさず知らせる）
+    same = [(r["symbol"], r["side"], r["lot"], r["entry"]) for r in rows]
     return {"pct": round(pct, 1), "need_yen": round(need), "value_yen": round(eq + pnl), "rows": rows,
+            "carry_need": round(_CARRY["need"]), "dup": len(same) != len(set(same)),
             "keep_ratio": round(keep, 3), "only_gotobi": all(r["gotobi"] for r in rows)}
 
 
+def pips_to_margin_call(ms):
+    """あと何pips逆に動くと維持率100%になるか。建玉が1つ（Carry Naviも無し）で、まだ100%以上の時だけ。"""
+    if len(ms["rows"]) != 1 or ms.get("carry_need") or ms["value_yen"] < ms["need_yen"]:
+        return None
+    r = ms["rows"][0]
+    # 買いは下がると必要証拠金も減り、売りは上がると増える（数量×値段÷25）
+    slope = r["lot"] * (1 - 1 / LEVERAGE if r["side"] == "long" else 1 + 1 / LEVERAGE)
+    return round((ms["value_yen"] - ms["need_yen"]) / slope / PIP_SIZE, 1)
+
+
 def margin_message(ms, weekend=False):
-    lines = [f"⚠️ 証拠金維持率 {ms['pct']:.0f}%" + ("（週末をまたぐ前に）" if weekend else ""),
+    called = ms["pct"] < 100
+    lines = [("🚨" if called else "⚠️") + f" 証拠金維持率 {ms['pct']:.0f}%"
+             + ("（追証ラインを下回っています）" if called else "") + ("（週末をまたぐ前に）" if weekend else ""),
              "100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）です。"]
+    d = pips_to_margin_call(ms)
+    if d is not None and d <= 100:
+        lines.append(f"あと約{d:g}pips 逆に動くと100%を切ります。")
+    if ms.get("dup"):
+        lines.append("※同じ建玉が2つ登録されています。二重登録なら、アプリで片方を削除してください（実際の維持率はもっと高い）。")
     for r in ms["rows"]:
         cut = min(int(r["lot"]), int(-(-(r["lot"] * (1 - ms["keep_ratio"])) // 1000)) * 1000)    # 1,000通貨単位で切り上げ
         side = "買い" if r["side"] == "long" else "売り"
@@ -3903,16 +3966,20 @@ def margin_tick(data, ticker, market_open, now=None, line=None, mail=None):
         line_at = 70
     if ms["pct"] >= line_at:
         return ms
-    key = ",".join(sorted(str(r["id"]) for r in ms["rows"])) + ("|w" if weekend else "")
+    base = ",".join(sorted(str(r["id"]) for r in ms["rows"])) + ("|w" if weekend else "")
+    called = ms["pct"] < 100 and not ms["only_gotobi"]
+    key = base + ("|c" if called else "")             # 100%を割ったら、その日に1回送っていてもすぐもう1回
     path = MARGIN_SENT_FILE
     st = read_json(path) or {}
-    day = (now - datetime.timedelta(hours=7)).date().isoformat()      # NYクローズ（朝7時）で日を区切る
+    # 20時で日を区切る。持ち続けている間の知らせ直しは、NYクローズ（朝6〜7時）の判定より前で手を打てる夜に届ける。
+    # 以前は朝7時で区切っていて、2回目が判定の直後に届いていた（2026-12-22）
+    day = (now - datetime.timedelta(hours=20)).date().isoformat()
     if st.get("day") == day and key in (st.get("keys") or []):
         return ms
     msg = margin_message(ms, weekend)
     line(msg); mail("【FX】⚠️ 証拠金維持率 " + f"{ms['pct']:.0f}%", msg)
     keys = (st.get("keys") or []) if st.get("day") == day else []
-    write_json(path, {"day": day, "keys": keys + [key]})
+    write_json(path, {"day": day, "keys": keys + [k for k in (base, key) if k not in keys][:2 if called else 1]})
     return ms
 
 
@@ -4564,7 +4631,8 @@ def next_gotobi(today, off=None):
     return next((d for d in days if d >= today and not (GOTOBI_SKIP_YEAR_END and G.in_year_end(d))), None)
 
 
-def gotobi_plan(ticker):
+def gotobi_plan(ticker, alone=False):
+    """五十日の計画。alone=True は先の日付の目安（その日まで今の建玉を持っているとは限らないので引かない）。"""
     import gotobi as G
     bt = read_json(BT_FILE) or {}
     pick = (bt.get("gotobi_risk") or {}).get("pick") or {}
@@ -4583,10 +4651,11 @@ def gotobi_plan(ticker):
     ms = _MARGIN
     # ロットは画面と同じ lot_cap()。リスクは資金の gotobi_risk_pct()%（既定2%）、上限は実効レバレッジ15倍。
     # ほかの建玉がある時は、その名目も足して上限をかける（五十日の建玉は数えない＝これから建てる分なので）
-    other = ms and not ms["only_gotobi"]
+    other = bool(ms and not ms["only_gotobi"])
     risk_pct = gotobi_risk_pct()
-    cap = lot_cap(stop, risk_pct, eq, float(ask), used_need_yen=ms["need_yen"] if other else 0.0,
-                  value_yen=ms["value_yen"] if other else None) if (eq and ask) else {"units": 0}
+    used, value = (0.0, eq) if alone else ((ms["need_yen"], ms["value_yen"]) if other
+                                           else (_CARRY["need"], eq + _CARRY["pnl"]))
+    cap = lot_cap(stop, risk_pct, eq, float(ask), used_need_yen=used, value_yen=value) if (eq and ask) else {"units": 0}
     units = cap["units"]
     v = next((x for x in (bt.get("gotobi_risk") or {}).get("variants") or [] if x.get("stop") == pick.get("stop")), {})
     avg = (((v.get("judge") or {}).get("all") or {}).get("avg_pips")
@@ -4597,13 +4666,18 @@ def gotobi_plan(ticker):
             "sl_now": round(float(ask) - stop * PIP_SIZE, 3) if ask else None,
             "tp_now": round(float(ask) + float(tp) * PIP_SIZE, 3) if (ask and tp) else None,
             "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg, "risk_pct": risk_pct,
-            "by_lev": cap.get("by_lev"), "eff_lev_cap": RISK_RULES["eff_lev_cap"],
+            "by_lev": cap.get("by_lev"), "alone": bool(alone and (other or _CARRY["n"])), "eff_lev_cap": RISK_RULES["eff_lev_cap"],
             "winrate": oco.get("winrate")}
 
 
 def gotobi_open_message(pl):
     pct = f"（資金の{pl['max_loss_yen'] / pl['equity'] * 100:.1f}%）" if pl.get("equity") else ""
-    lot = f"{pl['units']:,}通貨" if pl.get("units") else "（資金の設定が無いためロットを出せません）"
+    if pl.get("units"):
+        lot = f"{pl['units']:,}通貨"
+    elif pl.get("equity") and pl.get("ask"):
+        lot = f"は見送り（今の建玉で資金の{pl.get('eff_lev_cap', RISK_RULES['eff_lev_cap'])}倍の枠がいっぱい。減らしてから）"
+    else:
+        lot = "（資金の設定が無いためロットを出せません）"
     sl = f"（今の値段なら {pl['sl_now']:.3f}）" if pl.get("sl_now") else ""
     avg = f"1回平均 +{pl['avg_pips']:.1f}pips・" if pl.get("avg_pips") else ""
     wr = f"勝率{pl['winrate']}%" if pl.get("winrate") else "勝率約60%"
@@ -4681,7 +4755,12 @@ def main():
             record_quotes(ticker)
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
-    global _GOTOBI, _GOTOBI_NEXT, _MARGIN
+    global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY
+    try:
+        _CARRY = load_carry()
+    except Exception as e:
+        _CARRY = carry_margin(None, None)
+        warn(f"Carry Naviの建玉を合算できませんでした: {e}", tag="carry", surface=False)
     try:
         _MARGIN = margin_tick(data, ticker, market_open)
     except Exception as e:
@@ -4693,7 +4772,7 @@ def main():
         ensure_gotobi_days(_now.date())
         _nd = next_gotobi(_now.date() + datetime.timedelta(days=1 if _now.hour >= 10 else 0))
         _sk = [x.isoformat() for x in gotobi_skipped(_now.date())]
-        _GOTOBI_NEXT = dict(gotobi_plan(ticker), date=_nd.isoformat(), skipped=_sk) if _nd else None
+        _GOTOBI_NEXT = dict(gotobi_plan(ticker, alone=bool(_nd and _nd > _now.date())), date=_nd.isoformat(), skipped=_sk) if _nd else None
     except Exception as e:
         _GOTOBI = _GOTOBI_NEXT = None
         warn(f"五十日の通知を作れませんでした: {e}", tag="gotobi")

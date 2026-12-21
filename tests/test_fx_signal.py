@@ -136,6 +136,8 @@ class RunTestCase(unittest.TestCase):
         self.addCleanup(setattr, F, "notify_mail", self.real_notify_mail)
         F.notify_line = lambda t: self.sent["line"].append(t)
         F.notify_mail = lambda s, b: self.sent["mail"].append((s, b))
+        self.addCleanup(setattr, F, "_carry_json", F._carry_json)
+        F._carry_json = lambda name: None          # 姉妹アプリのファイルを本当に取りに行かない
         mock_api.fail_mode = None
         self.addCleanup(setattr, mock_api, "fail_mode", None)
         self.reset_caches()
@@ -8290,8 +8292,65 @@ class MarginRatioTest(RunTestCase):
         self.tick(data); self.tick(data)
         self.assertEqual(len(self.sent), 1, "同じ日に何度も送っている")
         self.assertIn("証拠金維持率 99%", self.sent[0])
-        self.tick(data, wd_hour=(4, 8))                                       # 翌日（朝7時で日が替わる）
-        self.assertEqual(len(self.sent), 2)
+        self.tick(data, wd_hour=(4, 8))                                       # 翌朝。追証の判定は終わった後なので送らない
+        self.assertEqual(len(self.sent), 1, "NYクローズの判定が終わった直後の朝に送り直している")
+
+    def test_reminds_in_the_evening_before_the_ny_close(self):
+        """2026-12-22 維持率101%の建玉: 2回目の警告が朝7時過ぎ＝判定の直後に届いていた。手を打てる夜20時に送る。"""
+        data = {"positions": [dict(self.POS, lot=10500)]}                     # 維持率 約103%
+        self.tick(data, wd_hour=(1, 1)); self.assertEqual(len(self.sent), 1)  # 火曜 1時に建てた → すぐ送る
+        self.tick(data, wd_hour=(1, 8)); self.tick(data, wd_hour=(1, 19))
+        self.assertEqual(len(self.sent), 1)
+        self.tick(data, wd_hour=(1, 20)); self.tick(data, wd_hour=(1, 23))
+        self.assertEqual(len(self.sent), 2, "夜20時（次のNYクローズの前）に知らせていない")
+
+    def test_falling_below_100_is_sent_again_at_once(self):
+        """101%で1回送ったあと100%を割っても、同じ日は何も送っていなかった。"""
+        near = {"positions": [dict(self.POS, lot=10500)]}
+        self.tick(near); self.assertEqual(len(self.sent), 1)
+        self.assertRegex(self.sent[0], r"あと約[\d.]+pips")
+        below = {"positions": [dict(self.POS, lot=10500, entry=207.7)]}       # 含み損が増えて100%を割る
+        self.assertLess(F.margin_status(below, self.TK)["pct"], 100)
+        self.tick(below); self.tick(below)
+        self.assertEqual(len(self.sent), 2); self.assertIn("🚨", self.sent[1])
+        self.tick(near); self.assertEqual(len(self.sent), 2, "100%をまたいで行き来するたびに送っている")
+
+    def test_pips_to_margin_call_is_exact(self):
+        for side, lot in (("short", 10500), ("long", 9000)):
+            p = dict(self.POS, side=side, lot=lot)
+            d = F.pips_to_margin_call(F.margin_status({"positions": [p]}, self.TK))
+            mv = d * 0.01 * (1 if side == "short" else -1)
+            tk = {"GBP_JPY": {k: v + mv for k, v in self.TK["GBP_JPY"].items()}}
+            self.assertAlmostEqual(F.margin_status({"positions": [p]}, tk)["pct"], 100.0, delta=0.15)
+
+    def test_double_registration_is_pointed_out(self):
+        """2026-12-22 同じ建玉を18秒差で2回登録し、「維持率50%」（ロスカット寸前）の誤った警告が届いた。"""
+        a, b = dict(self.POS), dict(self.POS, id="g2")
+        m = F.margin_message(F.margin_status({"positions": [a, b]}, self.TK))
+        self.assertIn("二重登録", m)
+        self.assertNotIn("二重登録", F.margin_message(F.margin_status({"positions": [a, dict(b, entry=208.0)]}, self.TK)))
+
+    def test_carry_navi_positions_count_in_the_engine_too(self):
+        """資金はCarry Naviと1つの財布。画面だけが合算し、エンジンの維持率とロットには入っていなかった。"""
+        self.addCleanup(setattr, F, "_CARRY", F._CARRY)
+        pos = {"positions": [dict(self.POS, lot=5000)]}
+        base = F.margin_status(pos, self.TK)
+        F._CARRY = F.carry_margin({"positions": [{"sym": "MXN_JPY", "lot": 1, "entry": 8.0}]},
+                                  {"pairs": [{"symbol": "MXN_JPY", "bid": 8.5, "qjpy": 1.0}]})
+        self.assertEqual((F._CARRY["need"], F._CARRY["pnl"], F._CARRY["n"]), (10000 * 8.5 / 25, 5000.0, 1))
+        ms = F.margin_status(pos, self.TK)
+        self.assertAlmostEqual(ms["need_yen"], base["need_yen"] + 3400, delta=1)
+        self.assertAlmostEqual(ms["value_yen"], base["value_yen"] + 5000, delta=1)
+        self.assertEqual(F.carry_margin(None, None)["n"], 0, "読めない時は0として続ける")
+
+    def test_gotobi_says_why_there_is_no_lot(self):
+        """枠がいっぱいで0通貨なのに「資金の設定が無い」と出ていた。先の日付の五十日は、今の建玉を引かない。"""
+        F._MARGIN = F.margin_status({"positions": [dict(self.POS)]}, self.TK)
+        pl = F.gotobi_plan(self.TK)
+        self.assertEqual(pl["units"], 0)
+        m = F.gotobi_open_message(pl)
+        self.assertIn("枠がいっぱい", m); self.assertNotIn("資金の設定が無い", m)
+        self.assertEqual(F.gotobi_plan(self.TK, alone=True)["units"], 6000)
 
     def test_quiet_when_safe_or_market_closed(self):
         small = dict(self.POS, lot=5000)                                     # 維持率 約217%
@@ -8357,12 +8416,39 @@ class MarginRatioTest(RunTestCase):
         for c, j in zip(cases, out):
             self.assertEqual(F.lot_cap(*c, rules=rules), j, f"エンジンと画面でロットがずれる: {c}")
 
+    def test_lot_check_and_duplicate_on_screen(self):
+        """2026-12-22 の実例: 資金87,121円で AUD/JPY 20,000通貨（実効24倍）。画面の判定を node で実際に回す。"""
+        import shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node が無い")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        cut = lambda a: src[src.index(f"// {a}-BEGIN"):src.index(f"// {a}-END")]
+        with open(os.path.join(ROOT, "data", "risk_rules.json"), encoding="utf-8") as f:
+            rules = f.read()
+        code = ("const RISK_RULES=" + rules + ";" + cut("LOTCAP") + cut("LOTCHECK") + """
+          const PL={eq:87121,plFx:0,plCa:0,used:0},P={symbol:'AUD_JPY',side:'long',entry:104.95,lot:20000};
+          console.log(JSON.stringify([lotCheck(20000,104.95,PL,25),lotCheck(12000,104.95,PL,25),
+            lotCheck(1000,104.95,{eq:87121,plFx:0,plCa:0,used:83960},25),lotCheck(0,104.95,PL,25),
+            sameOpen([P],P).length,sameOpen([Object.assign({},P,{status:'closed'})],P).length,
+            sameOpen([Object.assign({},P,{entry:104.96})],P).length]));""")
+        big, ok, full, none, dup, closed, other = json.loads(
+            subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+        self.assertTrue(big["over"]); self.assertEqual(big["max"], 12000)
+        self.assertAlmostEqual(big["rate"], 103.8, delta=0.1); self.assertAlmostEqual(big["eff"], 24.1, delta=0.1)
+        self.assertFalse(ok["over"]); self.assertTrue(full["over"]); self.assertEqual(full["max"], 0)
+        self.assertIsNone(none); self.assertEqual((dup, closed, other), (1, 0, 0))
+
     def test_guards_on_screen(self):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
             src = f.read()
         i = src.index("let lotBox='';")
         self.assertIn("unverifiedPos()", src[i:i + 200], "SL・数量が未登録の建玉があっても推奨を出している")
         self.assertIn("const LOSING_MODES=['scalp','day'];", src)
+        i = src.index("function renderPoolBar(){")
+        self.assertIn("P.rate<RISK_RULES.margin_alert_pct?'var(--down)'", src[i:i + 900], "維持率が低いのに棒が緑のまま")
+        self.assertIn("callRoom(P)", src[i:i + 2600], "100%まであと何pipsかを画面に出していない")
         self.assertIn("!LOSING_MODES.includes(x)", src, "負け確定のモードを既定で隠していない")
         self.assertIn("gotobi_risk_pct:gotobiRisk()", src, "五十日のリスクの選択をエンジンへ渡していない")
 
@@ -8374,7 +8460,11 @@ class MarginRatioTest(RunTestCase):
         self.assertIn("lotCap(slPips,RISK.risk,RISK.cap,price,PL.used", src[i:i + 1200], "推奨の「最大」が共通の lotCap を通っていない")
         self.assertIn("追証ライン", src)
         j = src.index("async function addPos(")
-        self.assertIn("pos.strategy!=='gotobi'&&PL.eq&&rate!=null&&rate<MARGIN_SAFE_PCT", src[j:j + 6000])
+        body = src[j:j + 6500]
+        self.assertIn("lotCheck(", body, "登録の時に数量の上限を確かめていない")
+        self.assertIn("if(POS_BUSY)", body, "保存中の二度押しで二重に登録される")
+        self.assertIn("sameOpen(", body, "同じ建玉の二重登録を確かめていない")
+        self.assertLess(body.index("lotCheck("), body.index("ghGet("), "保存した後に確かめている")
 
 
 class GotobiNotifyTest(RunTestCase):

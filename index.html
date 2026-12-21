@@ -557,7 +557,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good{border-color:rgba(78,224,162,.45);background:rgba(78,224,162,.06)}
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
-<link rel="stylesheet" href="theme.css?v=2">
+<link rel="stylesheet" href="theme.css?v=3">
 <script src="fxbg.js?v=2" defer></script>
 </head>
 <body>
@@ -624,14 +624,15 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
     <h3>ポジション追加</h3>
     <div class="two">
       <div class="fld"><label>通貨ペア</label>
-        <select id="f_sym"><option>USD_JPY</option><option>EUR_JPY</option><option selected>GBP_JPY</option><option>AUD_JPY</option></select></div>
+        <select id="f_sym" onchange="lotPreview()"><option>USD_JPY</option><option>EUR_JPY</option><option selected>GBP_JPY</option><option>AUD_JPY</option></select></div>
       <div class="fld"><label>売買</label>
-        <select id="f_side"><option value="long">買い (long)</option><option value="short">売り (short)</option></select></div>
+        <select id="f_side" onchange="lotPreview()"><option value="long">買い (long)</option><option value="short">売り (short)</option></select></div>
     </div>
     <div class="two">
-      <div class="fld"><label>建値（約定価格）</label><input class="inp" id="f_entry" inputmode="decimal" placeholder="例 213.579"></div>
-      <div class="fld"><label>数量（通貨）</label><input class="inp" id="f_lot" inputmode="numeric" value="1000"></div>
+      <div class="fld"><label>建値（約定価格）</label><input class="inp" id="f_entry" oninput="lotPreview()" inputmode="decimal" placeholder="例 213.579"></div>
+      <div class="fld"><label>数量（通貨）</label><input class="inp" id="f_lot" oninput="lotPreview()" inputmode="numeric" value="1000"></div>
     </div>
+    <div id="lotprev" class="lotprev" aria-live="polite"></div>
     <div class="fld"><label>利確/損切りの決め方</label>
       <select id="f_mode" onchange="document.getElementById('pipsRow').classList.toggle('hide', this.value!=='manual')">
         <option value="auto">ATRで自動推奨（おすすめ）</option>
@@ -968,7 +969,7 @@ function clock(){$('#clock').textContent=new Date().toLocaleTimeString('ja-JP',{
     el.innerHTML=`<span class="badge ${z.zone==='golden'||z.zone==='gotobi'?'open':''}">${z.icon} ${z.label}</span>${cf}<span style="opacity:.7">${cd}</span>`;}}
 setInterval(clock,1000);clock();
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),3200);}
-function togglePanel(id){const el=document.getElementById(id);el.classList.toggle('hide');if(id==='setPanel'&&!el.classList.contains('hide'))fillSet();}
+function togglePanel(id){const el=document.getElementById(id);el.classList.toggle('hide');if(id==='setPanel'&&!el.classList.contains('hide'))fillSet();if(id==='addPanel')lotPreview();}
 
 /* ---------- GitHub 連携 ---------- */
 const LS='fxnavi_gh';
@@ -1009,7 +1010,8 @@ async function ghPutFile(c,path,obj,msg){let sha=undefined;
   if(!r.ok){const t=await r.text();throw new Error('保存失敗 '+r.status+' '+t.slice(0,80));}return r.json();}
 
 /* ---------- 操作 ---------- */
-async function addPos(){const c=needCfg();if(!c)return;
+async function addPos(){if(POS_BUSY){toast('保存中です。少し待ってください');return;}
+  const c=needCfg();if(!c)return;
   const sym=$('#f_sym').value,side=$('#f_side').value,entry=parseFloat($('#f_entry').value),lot=parseInt($('#f_lot').value||'1000',10);
   if(!isFinite(entry)){toast('建値を入力してください');return;}
   const pos={id:'p'+Date.now(),symbol:sym,side,entry,lot,status:'open',opened_at:nowJST()};
@@ -1047,12 +1049,16 @@ async function addPos(){const c=needCfg();if(!c)return;
       autoNote=`（${MODE_LABEL[S.mode]||S.mode} 発注レベル固定: TP ${_tpP} / SL ${_slP}）`;
     }else{pos.auto=true;autoNote='（TP/SLは次回サーバー更新時に自動設定）';}
   }
-  try{ const PL=pool(), need=PL.used+lot*entry/(RISK.lev||25), rate=need>0?(PL.eq+PL.plFx+PL.plCa)/need*100:null;
-    // 五十日は 9:55 に決済するので、NYクローズの追証判定をまたがない（ロットは五十日の決まりで別に計算）
-    if(pos.strategy!=='gotobi'&&PL.eq&&rate!=null&&rate<MARGIN_SAFE_PCT)
-      alert('⚠️ この建玉を足すと、証拠金維持率は約'+Math.round(rate)+'%になります。\n'
-        +'100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）です。\n'
-        +'夜をまたぐなら、一部を決済して維持率'+MARGIN_SAFE_PCT+'%以上にしてください。'); }catch(e){}
+  // もう約定した建玉は、登録しないと見張れない。だから止め切らず、上限との差を数字で見せて確かめる
+  const _dup=sameOpen(POS&&POS.positions,pos);
+  if(_dup.length&&!confirm('同じ建玉がもう登録されています（'+sym.replace('_','/')+' '+(side==='long'?'買い':'売り')+' '+entry+'・'+lot.toLocaleString()+'通貨）。\n\n'
+    +'GMOで本当に2つ約定した時だけ OK を押してください。')){toast('追加をやめました');return;}
+  const _lc=lotCheck(lot,entry,pool(),RISK.lev||25);
+  if(_lc&&_lc.over&&!confirm('⚠️ 数量が上限を超えています\n\n'
+    +'この建玉を足すと 資金の'+(isFinite(_lc.eff)?_lc.eff.toFixed(1):'—')+'倍・維持率 約'+Math.round(_lc.rate)+'%。\n'
+    +'今の上限は '+_lc.max.toLocaleString()+'通貨（資金の'+RISK_RULES.eff_lev_cap+'倍）で、'+(lot-_lc.max).toLocaleString()+'通貨多いです。\n'
+    +'維持率100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット。\n\n'
+    +'まだ注文していない → キャンセルして数量を減らす\nもう約定した → OK で登録し、夜までに減らす')){toast('追加をやめました');return;}
   POS_BUSY=true;
   try{toast('保存中…');const{data,sha}=await ghGet(c);data.positions=data.positions||[];data.positions.push(pos);
     /* [skip ci] を付けない。ワークフローは data/positions.json の push で
@@ -1952,7 +1958,7 @@ function renderGotobi(){
     ?('OCO：指値（利確）買値＋'+escHtml(String(p.tp))+'pips'+(p.tp_now?'（今なら '+f3(p.tp_now)+'）':'')
       +'／逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''))
     :('逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''));
-  const lotTxt=p=>p.units?(Number(p.units).toLocaleString()+'通貨'):'資金を設定するとロットが出ます';
+  const lotTxt=p=>p.units?(Number(p.units).toLocaleString()+'通貨'):(p.equity&&p.ask?'今の建玉で資金の'+(p.eff_lev_cap||15)+'倍の枠がいっぱい（見送り）':'資金を設定するとロットが出ます');
   const stat=p=>'23年の検証で勝ち確定'+(p.avg_pips!=null?'（1回平均 +'+Number(p.avg_pips).toFixed(1)+'pips・勝率'+(p.winrate||60)+'%）':'');
   if(g&&g.today){
     const step=g.closed?'✅ 今日の分は終わり（決済済みか確認）':(g.opened?'⏳ 9:55までにOCOに届かなければ成行で決済し、OCOを取り消す':'▶ 8:00に買い（成行）→ すぐOCO');
@@ -1974,7 +1980,7 @@ function renderGotobi(){
     +((nx.skipped||[]).length?'<div class="er" style="font-size:12px;margin-top:6px;color:var(--gold)">⏸ 年末年始は見送り：'
       +nx.skipped.map(x=>{const[,mm,dd]=String(x).split('-').map(Number);return mm+'/'+dd;}).join('・')
       +'（23年で平均−0.1pips。事前に決めた基準で除外）</div>':'')
-    +'<div class="er" style="font-size:12px;line-height:1.75;margin-top:6px;opacity:.9">ドル円 '+escHtml(lotTxt(nx))+'・'+ocoTxt(nx)
+    +'<div class="er" style="font-size:12px;line-height:1.75;margin-top:6px;opacity:.9">ドル円 '+escHtml(lotTxt(nx))+(nx.alone?'（今の建玉が無い場合）':'')+'・'+ocoTxt(nx)
     +'<br><span style="opacity:.75">'+escHtml(stat(nx))+'。前の朝7:30ごろにLINEでお知らせします</span><br>'+gotobiRiskSel()+'</div></div>';
 }
 function renderCrashAlert(){
@@ -3577,6 +3583,23 @@ function lotCap(stopPips,riskPct,equity,price,usedNeed,value,R){R=R||RISK_RULES;
   const byRisk=(!stopPips||stopPips<=0)?byLev:Math.max(0,Math.floor(equity*riskPct/100/(stopPips*0.01)/step)*step);
   return{units:Math.min(byRisk,byLev),by_risk:byRisk,by_lev:byLev};}
 // LOTCAP-END
+// LOTCHECK-BEGIN 登録しようとしている数量を足した後の維持率・実効レバレッジと、まだ持てる上限。同じ建玉の二重登録も見つける
+function lotCheck(lot,price,PL,lev){const v=PL.eq+PL.plFx+PL.plCa;
+  if(!PL.eq||!(lot>0)||!(price>0))return null;
+  const need=PL.used+lot*price/lev,max=lotCap(0,0,PL.eq,price,PL.used,v,Object.assign({},RISK_RULES,{leverage:lev})).by_lev;
+  return{rate:v/need*100,eff:v>0?need*lev/v:Infinity,max,over:lot>max};}
+function sameOpen(list,q){return(list||[]).filter(p=>(p.status||'open')==='open'&&p.symbol===q.symbol&&(p.side||'long')===q.side&&+p.entry===+q.entry&&+p.lot===+q.lot);}
+// LOTCHECK-END
+// 追加フォームの下に、入力中の数量の「維持率・上限」を出す（GMOに注文する前に気づけるように）
+function lotPreview(){const el=$('#lotprev');if(!el)return;
+  const sym=$('#f_sym').value,q=PRICE[sym],side=$('#f_side').value,e=parseFloat($('#f_entry').value);
+  const px=isFinite(e)&&e>0?e:(q?(side==='long'?q.ask:q.bid):null),C=lotCheck(parseInt($('#f_lot').value||'0',10),px,pool(),RISK.lev||25);
+  if(!C){el.className='lotprev';el.innerHTML='';return;}
+  const cap=RISK_RULES.eff_lev_cap;
+  el.className='lotprev '+(C.rate<100||C.over&&C.rate<120?'bad':C.over?'warn':'ok');
+  el.innerHTML='<div class="lp-top"><span>'+(C.over?'⚠️ 上限を超えています':'✓ 上限の内側')+'</span><b>最大 '+C.max.toLocaleString()+'通貨</b></div>'
+    +'<div class="lp-bar"><i style="width:'+Math.min(100,C.eff/25*100).toFixed(1)+'%"></i><s style="left:'+(cap/25*100)+'%"></s></div>'
+    +'<div class="lp-sub"><span>資金の '+(isFinite(C.eff)?C.eff.toFixed(1):'—')+'倍（上限 '+cap+'倍）</span><span>維持率 約'+Math.round(C.rate)+'%'+(C.rate<100?'＝追証':'')+'</span></div>';}
 // SLか数量が入っていない建玉（リスクも証拠金も正しく数えられない）。あれば新しい推奨を止める（2026-11-05 SLなしで−20,052円）
 function unverifiedPos(){return((typeof POS!=='undefined'&&POS&&POS.positions)||[]).filter(p=>(p.status||'open')==='open'&&(p.lot==null||!(+p.lot>0)||tpsl(p)[1]==null));}
 function recLot(slPips,price){if(!slPips||slPips<=0||!RISK.cap||!price)return null;
@@ -4252,21 +4275,28 @@ function pool(){
   return{eq:eq,lev:lev,mFx:mFx,mCa:mCa,plFx:plFx,plCa:plCa,used:used,free:eq+plFx+plCa-used,nFx:nFx,nCa:nCa,
     rate:used>0?(eq+plFx+plCa)/used*100:null};
 }
+// 建玉が1つの時、あと何pipsで維持率100%になるかと、上限（資金の15倍）に収めるための決済の数（エンジンの pips_to_margin_call と同じ式）
+function callRoom(P){try{if(P.nFx!==1||P.nCa)return'';const p=computeOpen()[0],v=P.eq+P.plFx,k=p.side==='long'?1-1/P.lev:1+1/P.lev;
+  const d=(v-P.used)/(p.lot*k)/PS_,mx=lotCap(0,0,P.eq,p.current!=null?p.current:p.entry,0,v,Object.assign({},RISK_RULES,{leverage:P.lev})).by_lev;
+  return'<br><b>'+(d>=0?'あと約'+d.toFixed(1)+'pips 逆に動くと100%を切ります':'もう100%を下回っています')+'</b>'
+    +(p.lot>mx?'・'+(Math.ceil((p.lot-mx)/1000)*1000).toLocaleString()+'通貨の決済で資金の'+RISK_RULES.eff_lev_cap+'倍以内':'');}catch(e){return'';}}
 function renderPoolBar(){
   var el=document.getElementById('poolbar');if(!el)return;
   var P=pool();if(!P.eq){el.innerHTML='';return;}
   var w=function(v){return Math.max(0,Math.min(100,v/P.eq*100));};
   var by=RISK.eq_at?('（'+(RISK.eq_by==='carry'?'Carry Navi':'FX Navi')+'で '+new Date(RISK.eq_at+9*3600e3).toISOString().slice(5,16).replace('T',' ')+' に設定）'):'';
+  // 棒と「空き」の色は維持率で決める（101%でも緑のままで、危ないことが伝わらなかった）
+  var lv=P.rate==null||P.rate>=MARGIN_SAFE_PCT?'var(--up)':(P.rate<RISK_RULES.margin_alert_pct?'var(--down)':'#ffc04d');
   var mism=CARRYPOS&&+CARRYPOS.equity>0&&+CARRYPOS.equity!==+RISK.cap;
   el.innerHTML='<div style="margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:12.5px">'
-    +'👛 共通資金（Carry Naviと1つの財布）¥'+Math.round(P.eq).toLocaleString()+' ／ 空き <b class="'+(P.free>0?'up':'down')+'">¥'+Math.round(Math.max(0,P.free)).toLocaleString()+'</b>'
+    +'👛 共通資金（Carry Naviと1つの財布）¥'+Math.round(P.eq).toLocaleString()+' ／ 空き <b style="color:'+lv+'">¥'+Math.round(Math.max(0,P.free)).toLocaleString()+'</b>'
     +'<div style="margin-top:5px;height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;position:relative">'
-    +'<div style="position:absolute;left:0;top:0;bottom:0;width:'+w(P.mFx)+'%;background:var(--up)"></div>'
+    +'<div style="position:absolute;left:0;top:0;bottom:0;width:'+w(P.mFx)+'%;background:'+lv+'"></div>'
     +'<div style="position:absolute;left:'+w(P.mFx)+'%;top:0;bottom:0;width:'+w(P.mCa)+'%;background:var(--gold)"></div></div>'
     +'<div style="margin-top:4px;font-size:11px;color:var(--mut)">FX使用 ¥'+Math.round(P.mFx).toLocaleString()+'（'+P.nFx+'件）・Carry使用 ¥'+Math.round(P.mCa).toLocaleString()+'（'+P.nCa+'件）'
     +(P.rate!=null?'・維持率 <b class="'+(P.rate<120?'down':(P.rate<MARGIN_SAFE_PCT?'':'up'))+'">'+Math.round(P.rate)+'%</b>':'')+' '+by+'</div>'
     +(P.rate!=null&&P.rate<MARGIN_SAFE_PCT?'<div style="margin-top:5px;font-size:12px;line-height:1.7" class="down">⚠️ 証拠金維持率が'+Math.round(P.rate)+'%です。'
-      +'100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）。一部を決済して'+MARGIN_SAFE_PCT+'%以上に戻してください</div>':'')
+      +'100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット（強制決済）。一部を決済して'+MARGIN_SAFE_PCT+'%以上に戻してください'+callRoom(P)+'</div>':'')
     +(mism?'<div style="margin-top:4px;font-size:11.5px" class="down">⚠ Carry Naviの資金は ¥'+Math.round(CARRYPOS.equity).toLocaleString()+' です。どちらかに揃えてください（新しく入れた方が反映されます）</div>':'')
     +(CARRYPOS?'':'<div style="margin-top:4px;font-size:11px;color:var(--mut)">Carry Naviの保有はまだ読めていません（Carry側でGitHub保存を設定すると合算されます）</div>')
     +'</div>';
