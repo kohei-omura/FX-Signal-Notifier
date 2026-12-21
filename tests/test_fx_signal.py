@@ -7109,7 +7109,9 @@ class FuturisticThemeTest(unittest.TestCase):
         self.assertIn("visibilitychange", js, "画面が隠れている間も動いている")
         self.assertIn("IDLE_MS", js)
         self.assertIn("IntersectionObserver", js, "地図が見えていない間も動き続けている（スマホの電池・反応）")
-        self.assertIn("Math.min(window.devicePixelRatio || 1, 1.5)", js, "高解像度の画面で描きすぎている")
+        self.assertIn("DPR = Math.min(window.devicePixelRatio || 1, 1.5)", js, "全画面の層を高解像度で描きすぎている")
+        self.assertIn("HD = Math.min(window.devicePixelRatio || 1, 3)", js, "地図の層が画面の細かさより粗い（ぼやける）")
+        self.assertIn("hero.appendChild(hv)", js, "地図の層が分かれていない（全画面を3倍で描くと重い）")
         self.assertNotIn("__LAND__", js, "世界地図のデータが入っていない")
 
 
