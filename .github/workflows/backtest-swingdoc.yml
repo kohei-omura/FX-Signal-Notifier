@@ -1,0 +1,87 @@
+name: Backtest swing entry rules from the shared document (pre-registered)
+
+# 2026-12-21 に受け取った「スイングトレードのエントリー根拠まとめ」を、4通貨×23年で1回だけ確かめる（手動）。
+# 判定の決まりは engine/swing_doc.py の先頭（結果を見る前にコミット）。
+#   compute: 通貨ごとに並列で、1時間足・4時間足・日足を作って取引を出す
+#   merge  : 4通貨まとめて判定し、backtest.json の "swing_doc" に書いてコミット
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  compute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        sym: [USD_JPY, EUR_JPY, GBP_JPY, AUD_JPY]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - name: Count cached days (${{ matrix.sym }})
+        run: find .dukas -path "*$(python -c "import sys;sys.path.insert(0,'engine');import dukascopy as D;print(D.ALL_SYMBOLS['${{ matrix.sym }}'])")*" -name '*.bi5' | wc -l
+      - name: Run the pre-registered rules (${{ matrix.sym }})
+        env:
+          SD_SYMBOL: ${{ matrix.sym }}
+          SD_OUT: sd_${{ matrix.sym }}.json
+        run: python engine/swing_doc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sd-${{ matrix.sym }}
+          path: sd_${{ matrix.sym }}.json
+          retention-days: 7
+
+  merge:
+    needs: compute
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sd-*
+          path: parts
+          merge-multiple: true
+      - name: Judge, write backtest.json and push
+        run: |
+          ls parts
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/swing_doc.py merge parts/*.json
+            git add data/backtest.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: swing entry rules from the document (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0

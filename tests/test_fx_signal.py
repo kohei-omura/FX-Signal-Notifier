@@ -8661,5 +8661,70 @@ class WeeklyDigestTest(unittest.TestCase):
             if x.get("ev"):
                 self.assertIn(x["ev"], ("tp_ext", "sl_sweep", "limit_entry", "night", "monthday", "intervention", "hist5"))
 
+
+class SwingDocTest(unittest.TestCase):
+    """スイングのエントリー根拠（2026-12-21 事前登録）の約定と判定が、決めたとおりに動くか。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "engine"))
+        import swing_doc as S
+        cls.S = S
+
+    def bars(self, n=200, p=100.0):
+        H = self.S.H
+        return [(i * H, p, p, p - (0.05 if i <= 150 else 0.02), p) for i in range(n)]   # 151本目からは安値が浅い
+
+    def test_stop_first_and_gap_fill(self):
+        S = self.S
+        b = self.bars()
+        i = 150
+        # 直近12本の安値は 99.95 → 入値100.0から5銭。ATRは0.08なので幅は0.5〜3倍の内側
+        b[i + 2] = (b[i + 2][0], 100.0, 100.20, 99.90, 100.0)          # 同じ足で利確(100.10)にも損切りにも届く
+        t = S.simulate(b, [(i, 1, 0.08)], 0.2)
+        self.assertEqual(len(t), 1)
+        self.assertEqual(t[0][5], "sl", "同じ足で両方に届いたら損切りが先")
+        self.assertAlmostEqual(t[0][2], -1.0, places=3)
+        b = self.bars()
+        b[i + 2] = (b[i + 2][0], 99.80, 99.85, 99.70, 99.80)           # 窓を開けて損切りの下から始まる
+        t = S.simulate(b, [(i, 1, 0.08)], 0.2)
+        self.assertAlmostEqual(t[0][2], -4.0, places=3, msg="窓の時は始値で決済（損切り幅の4倍の損）")
+        self.assertAlmostEqual(t[0][3], 0.2 / 5.0, places=4)
+
+    def test_take_profit_and_wall(self):
+        S = self.S
+        b = self.bars()
+        i = 150
+        b[i + 3] = (b[i + 3][0], 100.0, 100.11, 99.99, 100.1)
+        t = S.simulate(b, [(i, 1, 0.08)], 0.2)
+        self.assertEqual((t[0][5], t[0][2]), ("tp", 2.0))
+        b[i - 60] = (b[i - 60][0], 100.0, 100.07, 99.99, 100.0)        # 入値と利確の間に前の高値（壁）
+        self.assertEqual(S.simulate(b, [(i, 1, 0.08)], 0.2), [], "壁があるのに入っている")
+        self.assertEqual(S.simulate(self.bars(), [(i, 1, 0.5)], 0.2), [], "損切りが ATR の0.5倍より狭いのに入っている")
+
+    def test_judge_and_holm(self):
+        S = self.S
+        J = S.JST
+        def t(y, m, d):
+            return int(datetime.datetime(y, m, d, 12, tzinfo=J).timestamp() * 1000)
+        tr = [("USD_JPY", t(2004 + k % 22, 1 + k % 12, 1 + k % 27), 1, 0.3 + (k % 5) * 0.1, 0.02, 20.0, "time")
+              for k in range(400)]
+        j = S.judge(tr)
+        self.assertTrue(j["confirmed_wo_holm"])
+        self.assertLess(j["all"]["ci_lo"], j["all"]["avg_r"])
+        self.assertFalse(S.judge([(a, b, c, -r, e, f, g) for a, b, c, r, e, f, g in tr])["confirmed_wo_holm"])
+        self.assertEqual(S.holm({"H1": 0.01, "H2": 0.04}), {"H1": 0.02, "H2": 0.04})
+        r = S.report({"H1": tr, "H2": [(a, b, c, -r, e, f, g) for a, b, c, r, e, f, g in tr]})
+        self.assertTrue(r["H1"]["confirmed"]); self.assertFalse(r["H2"]["confirmed"])
+        self.assertTrue(S.first_friday(t(2026, 12, 4))); self.assertFalse(S.first_friday(t(2026, 12, 11)))
+
+    def test_higher_timeframe_uses_closed_bars_only(self):
+        S = self.S
+        H = S.H
+        ed = [(10 * H, 1), (14 * H, -1)]
+        self.assertEqual(S.aligned_at(ed, 13 * H), 1, "まだ終わっていない上の足を使っている")
+        self.assertEqual(S.aligned_at(ed, 14 * H), -1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
