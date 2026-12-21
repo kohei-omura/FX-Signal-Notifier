@@ -2,6 +2,7 @@ name: FX Signal Notifier
 
 on:
   push:
+    branches: [main]           # 作業ブランチへのpushでも動き、LINE・メールが二重に届いていた（2026-12-22）
     paths:
       - 'data/positions.json'    # ポジションを編集したら即実行（自動利確レベル設定＆通知）
   workflow_dispatch:

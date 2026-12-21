@@ -8297,6 +8297,13 @@ class MarginRatioTest(RunTestCase):
         self.tick(data, wd_hour=(4, 8))                                       # 翌朝。追証の判定は終わった後なので送らない
         self.assertEqual(len(self.sent), 1, "NYクローズの判定が終わった直後の朝に送り直している")
 
+    def test_engine_runs_on_push_only_for_main(self):
+        """作業ブランチへの push でも本番の通知が動き、維持率の警告が二重に届いた。"""
+        with open(os.path.join(ROOT, ".github", "workflows", "fx-signal.yml"), encoding="utf-8") as f:
+            push = f.read().split("  push:", 1)[1].split("workflow_dispatch", 1)[0]
+        self.assertIn("branches: [main]", push)
+        self.assertIn("data/positions.json", push)
+
     def test_reminds_in_the_evening_before_the_ny_close(self):
         """2026-12-22 維持率101%の建玉: 2回目の警告が朝7時過ぎ＝判定の直後に届いていた。手を打てる夜20時に送る。"""
         data = {"positions": [dict(self.POS, lot=10500)]}                     # 維持率 約103%
