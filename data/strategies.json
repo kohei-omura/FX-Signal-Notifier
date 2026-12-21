@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20 08:33 JST",
+  "generated_at": "2026-12-21 08:55 JST",
   "note": "判定ロジック候補の比較。randomは対照群（-スプレッド付近に出るのが正常）。",
   "modes": {
     "day": {
@@ -8,156 +8,156 @@
         "current": {
           "label": "現行（加重スコア）",
           "all": {
-            "n": 4090,
+            "n": 4071,
             "winrate": 39,
-            "avg_r": -0.051,
-            "avg_r_gross": -0.011,
+            "avg_r": -0.054,
+            "avg_r_gross": -0.014,
             "cost_r": 0.04,
-            "sd": 1.2445,
-            "ci_lo": -0.089,
-            "ci_hi": -0.013
+            "sd": 1.2441,
+            "ci_lo": -0.092,
+            "ci_hi": -0.016
           },
           "first_half": {
-            "n": 2054,
+            "n": 2040,
             "winrate": 37,
-            "avg_r": -0.085,
-            "avg_r_gross": -0.047,
+            "avg_r": -0.092,
+            "avg_r_gross": -0.053,
             "cost_r": 0.039,
-            "sd": 1.237,
-            "ci_lo": -0.139,
-            "ci_hi": -0.032
+            "sd": 1.2356,
+            "ci_lo": -0.146,
+            "ci_hi": -0.038
           },
           "second_half": {
-            "n": 2037,
+            "n": 2030,
             "winrate": 40,
-            "avg_r": -0.015,
-            "avg_r_gross": 0.026,
+            "avg_r": -0.016,
+            "avg_r_gross": 0.025,
             "cost_r": 0.041,
             "sd": 1.2515,
-            "ci_lo": -0.07,
-            "ci_hi": 0.039
+            "ci_lo": -0.071,
+            "ci_hi": 0.038
           }
         },
         "inverse": {
           "label": "現行の逆",
           "all": {
-            "n": 2711,
+            "n": 2697,
             "winrate": 52,
-            "avg_r": -0.017,
-            "avg_r_gross": 0.022,
+            "avg_r": -0.015,
+            "avg_r_gross": 0.023,
             "cost_r": 0.039,
-            "sd": 0.5833,
-            "ci_lo": -0.038,
-            "ci_hi": 0.005
+            "sd": 0.5838,
+            "ci_lo": -0.037,
+            "ci_hi": 0.007
           },
           "first_half": {
-            "n": 1376,
-            "winrate": 49,
-            "avg_r": -0.047,
-            "avg_r_gross": -0.009,
-            "cost_r": 0.037,
-            "sd": 0.573,
-            "ci_lo": -0.077,
-            "ci_hi": -0.016
+            "n": 1366,
+            "winrate": 50,
+            "avg_r": -0.046,
+            "avg_r_gross": -0.008,
+            "cost_r": 0.038,
+            "sd": 0.575,
+            "ci_lo": -0.076,
+            "ci_hi": -0.015
           },
           "second_half": {
-            "n": 1336,
+            "n": 1332,
             "winrate": 55,
-            "avg_r": 0.015,
-            "avg_r_gross": 0.054,
+            "avg_r": 0.017,
+            "avg_r_gross": 0.057,
             "cost_r": 0.04,
-            "sd": 0.5923,
-            "ci_lo": -0.017,
-            "ci_hi": 0.046
+            "sd": 0.5926,
+            "ci_lo": -0.015,
+            "ci_hi": 0.048
           }
         },
         "donchian20": {
           "label": "20本ブレイク（順張り）",
           "all": {
-            "n": 4465,
+            "n": 4451,
             "winrate": 38,
-            "avg_r": -0.07,
-            "avg_r_gross": -0.027,
+            "avg_r": -0.072,
+            "avg_r_gross": -0.029,
             "cost_r": 0.043,
-            "sd": 1.2451,
-            "ci_lo": -0.106,
-            "ci_hi": -0.033
+            "sd": 1.2447,
+            "ci_lo": -0.109,
+            "ci_hi": -0.036
           },
           "first_half": {
-            "n": 2245,
-            "winrate": 38,
-            "avg_r": -0.069,
-            "avg_r_gross": -0.028,
+            "n": 2233,
+            "winrate": 37,
+            "avg_r": -0.074,
+            "avg_r_gross": -0.033,
             "cost_r": 0.041,
-            "sd": 1.2503,
-            "ci_lo": -0.12,
-            "ci_hi": -0.017
+            "sd": 1.2493,
+            "ci_lo": -0.126,
+            "ci_hi": -0.023
           },
           "second_half": {
-            "n": 2220,
+            "n": 2218,
             "winrate": 38,
-            "avg_r": -0.07,
-            "avg_r_gross": -0.026,
+            "avg_r": -0.069,
+            "avg_r_gross": -0.025,
             "cost_r": 0.045,
-            "sd": 1.2401,
-            "ci_lo": -0.122,
-            "ci_hi": -0.019
+            "sd": 1.2403,
+            "ci_lo": -0.121,
+            "ci_hi": -0.018
           }
         },
         "meanrev": {
           "label": "BB外＋RSI過熱の逆張り",
           "all": {
-            "n": 1203,
+            "n": 1198,
             "winrate": 51,
-            "avg_r": -0.033,
-            "avg_r_gross": 0.005,
+            "avg_r": -0.032,
+            "avg_r_gross": 0.006,
             "cost_r": 0.038,
-            "sd": 0.6981,
+            "sd": 0.696,
             "ci_lo": -0.072,
-            "ci_hi": 0.006
+            "ci_hi": 0.007
           },
           "first_half": {
-            "n": 624,
+            "n": 621,
             "winrate": 50,
             "avg_r": -0.032,
             "avg_r_gross": 0.005,
             "cost_r": 0.037,
-            "sd": 0.7058,
-            "ci_lo": -0.088,
+            "sd": 0.7015,
+            "ci_lo": -0.087,
             "ci_hi": 0.023
           },
           "second_half": {
-            "n": 579,
+            "n": 577,
             "winrate": 52,
-            "avg_r": -0.034,
-            "avg_r_gross": 0.006,
+            "avg_r": -0.033,
+            "avg_r_gross": 0.007,
             "cost_r": 0.04,
-            "sd": 0.6904,
-            "ci_lo": -0.09,
-            "ci_hi": 0.022
+            "sd": 0.6906,
+            "ci_lo": -0.089,
+            "ci_hi": 0.023
           }
         },
         "session_break": {
           "label": "東京レンジ→ロンドンブレイク",
           "all": {
-            "n": 954,
-            "winrate": 42,
-            "avg_r": 0.045,
-            "avg_r_gross": 0.087,
+            "n": 946,
+            "winrate": 41,
+            "avg_r": 0.032,
+            "avg_r_gross": 0.075,
             "cost_r": 0.042,
-            "sd": 1.2761,
-            "ci_lo": -0.036,
-            "ci_hi": 0.126
+            "sd": 1.2736,
+            "ci_lo": -0.049,
+            "ci_hi": 0.114
           },
           "first_half": {
-            "n": 468,
-            "winrate": 39,
-            "avg_r": -0.028,
-            "avg_r_gross": 0.015,
+            "n": 460,
+            "winrate": 38,
+            "avg_r": -0.056,
+            "avg_r_gross": -0.013,
             "cost_r": 0.043,
-            "sd": 1.259,
-            "ci_lo": -0.142,
-            "ci_hi": 0.086
+            "sd": 1.2518,
+            "ci_lo": -0.17,
+            "ci_hi": 0.059
           },
           "second_half": {
             "n": 486,
@@ -173,129 +173,129 @@
         "trend_pullback": {
           "label": "上位足方向へ押し目/戻り",
           "all": {
-            "n": 775,
+            "n": 772,
             "winrate": 46,
-            "avg_r": 0.04,
-            "avg_r_gross": 0.081,
+            "avg_r": 0.041,
+            "avg_r_gross": 0.083,
             "cost_r": 0.042,
-            "sd": 0.8634,
-            "ci_lo": -0.021,
-            "ci_hi": 0.101
+            "sd": 0.8648,
+            "ci_lo": -0.02,
+            "ci_hi": 0.102
           },
           "first_half": {
-            "n": 399,
-            "winrate": 46,
-            "avg_r": 0.06,
-            "avg_r_gross": 0.099,
+            "n": 398,
+            "winrate": 47,
+            "avg_r": 0.057,
+            "avg_r_gross": 0.097,
             "cost_r": 0.04,
-            "sd": 0.8707,
-            "ci_lo": -0.026,
-            "ci_hi": 0.145
+            "sd": 0.8745,
+            "ci_lo": -0.029,
+            "ci_hi": 0.143
           },
           "second_half": {
-            "n": 376,
+            "n": 374,
             "winrate": 46,
-            "avg_r": 0.018,
-            "avg_r_gross": 0.063,
+            "avg_r": 0.024,
+            "avg_r_gross": 0.069,
             "cost_r": 0.045,
-            "sd": 0.8564,
-            "ci_lo": -0.068,
-            "ci_hi": 0.105
+            "sd": 0.8553,
+            "ci_lo": -0.063,
+            "ci_hi": 0.111
           }
         },
         "random": {
           "label": "★対照群：無作為エントリー",
           "all": {
-            "n": 4428,
-            "winrate": 37,
-            "avg_r": -0.087,
-            "avg_r_gross": -0.045,
+            "n": 4420,
+            "winrate": 38,
+            "avg_r": -0.07,
+            "avg_r_gross": -0.028,
             "cost_r": 0.042,
-            "sd": 1.1131,
-            "ci_lo": -0.12,
-            "ci_hi": -0.054
+            "sd": 1.1159,
+            "ci_lo": -0.103,
+            "ci_hi": -0.037
           },
           "first_half": {
-            "n": 2233,
+            "n": 2232,
             "winrate": 38,
-            "avg_r": -0.067,
-            "avg_r_gross": -0.026,
+            "avg_r": -0.054,
+            "avg_r_gross": -0.013,
             "cost_r": 0.04,
-            "sd": 1.1188,
-            "ci_lo": -0.113,
-            "ci_hi": -0.02
+            "sd": 1.1268,
+            "ci_lo": -0.101,
+            "ci_hi": -0.007
           },
           "second_half": {
-            "n": 2169,
+            "n": 2204,
             "winrate": 37,
-            "avg_r": -0.069,
-            "avg_r_gross": -0.026,
+            "avg_r": -0.084,
+            "avg_r_gross": -0.041,
             "cost_r": 0.043,
-            "sd": 1.1286,
-            "ci_lo": -0.117,
-            "ci_hi": -0.022
+            "sd": 1.1165,
+            "ci_lo": -0.131,
+            "ci_hi": -0.038
           }
         }
       },
       "noise_floor": {
         "seeds": 24,
-        "min": -0.081,
-        "p05": -0.08,
-        "median": -0.061,
-        "p95": -0.043,
-        "max": -0.043
+        "min": -0.114,
+        "p05": -0.105,
+        "median": -0.065,
+        "p95": -0.04,
+        "max": -0.033
       },
       "stop_width": {
-        "rule": "session_break",
-        "label": "東京レンジ→ロンドンブレイク",
+        "rule": "trend_pullback",
+        "label": "上位足方向へ押し目/戻り",
         "rows": [
           {
             "slm_mult": 1.0,
             "slm": 1.3,
-            "n": 954,
-            "winrate": 42,
-            "avg_r": 0.045,
-            "avg_r_gross": 0.087,
+            "n": 772,
+            "winrate": 46,
+            "avg_r": 0.041,
+            "avg_r_gross": 0.083,
             "cost_r": 0.042,
-            "sd": 1.2761,
-            "ci_lo": -0.036,
-            "ci_hi": 0.126
+            "sd": 0.8648,
+            "ci_lo": -0.02,
+            "ci_hi": 0.102
           },
           {
             "slm_mult": 1.5,
             "slm": 1.95,
-            "n": 783,
-            "winrate": 44,
-            "avg_r": 0.038,
-            "avg_r_gross": 0.066,
+            "n": 706,
+            "winrate": 45,
+            "avg_r": 0.027,
+            "avg_r_gross": 0.055,
             "cost_r": 0.028,
-            "sd": 1.1938,
-            "ci_lo": -0.046,
-            "ci_hi": 0.121
+            "sd": 0.7128,
+            "ci_lo": -0.026,
+            "ci_hi": 0.079
           },
           {
             "slm_mult": 2.0,
             "slm": 2.6,
-            "n": 696,
-            "winrate": 48,
-            "avg_r": 0.05,
-            "avg_r_gross": 0.071,
+            "n": 644,
+            "winrate": 45,
+            "avg_r": 0.007,
+            "avg_r_gross": 0.028,
             "cost_r": 0.021,
-            "sd": 1.0732,
-            "ci_lo": -0.03,
-            "ci_hi": 0.13
+            "sd": 0.5502,
+            "ci_lo": -0.036,
+            "ci_hi": 0.049
           },
           {
             "slm_mult": 3.0,
             "slm": 3.9,
-            "n": 559,
-            "winrate": 55,
-            "avg_r": 0.081,
-            "avg_r_gross": 0.095,
+            "n": 517,
+            "winrate": 46,
+            "avg_r": 0.007,
+            "avg_r_gross": 0.02,
             "cost_r": 0.014,
-            "sd": 0.8482,
-            "ci_lo": 0.01,
-            "ci_hi": 0.151
+            "sd": 0.3889,
+            "ci_lo": -0.027,
+            "ci_hi": 0.04
           }
         ]
       }
@@ -306,34 +306,34 @@
         "current": {
           "label": "現行（加重スコア）",
           "all": {
-            "n": 361,
+            "n": 358,
             "winrate": 40,
-            "avg_r": -0.074,
-            "avg_r_gross": -0.059,
+            "avg_r": -0.067,
+            "avg_r_gross": -0.052,
             "cost_r": 0.015,
-            "sd": 1.2129,
-            "ci_lo": -0.199,
-            "ci_hi": 0.051
+            "sd": 1.2149,
+            "ci_lo": -0.193,
+            "ci_hi": 0.059
           },
           "first_half": {
-            "n": 193,
-            "winrate": 41,
-            "avg_r": -0.045,
-            "avg_r_gross": -0.03,
+            "n": 190,
+            "winrate": 42,
+            "avg_r": -0.03,
+            "avg_r_gross": -0.015,
             "cost_r": 0.015,
-            "sd": 1.2108,
-            "ci_lo": -0.216,
-            "ci_hi": 0.126
+            "sd": 1.2142,
+            "ci_lo": -0.202,
+            "ci_hi": 0.143
           },
           "second_half": {
-            "n": 171,
-            "winrate": 37,
-            "avg_r": -0.108,
-            "avg_r_gross": -0.093,
+            "n": 169,
+            "winrate": 38,
+            "avg_r": -0.097,
+            "avg_r_gross": -0.082,
             "cost_r": 0.015,
-            "sd": 1.2198,
-            "ci_lo": -0.291,
-            "ci_hi": 0.075
+            "sd": 1.223,
+            "ci_lo": -0.281,
+            "ci_hi": 0.087
           }
         },
         "inverse": {
@@ -349,113 +349,113 @@
             "ci_hi": 0.039
           },
           "first_half": {
-            "n": 74,
-            "winrate": 51,
-            "avg_r": -0.002,
-            "avg_r_gross": 0.012,
+            "n": 75,
+            "winrate": 52,
+            "avg_r": 0.008,
+            "avg_r_gross": 0.021,
             "cost_r": 0.013,
-            "sd": 0.418,
-            "ci_lo": -0.097,
-            "ci_hi": 0.093
+            "sd": 0.4232,
+            "ci_lo": -0.088,
+            "ci_hi": 0.104
           },
           "second_half": {
-            "n": 67,
+            "n": 65,
             "winrate": 43,
-            "avg_r": -0.082,
-            "avg_r_gross": -0.069,
+            "avg_r": -0.08,
+            "avg_r_gross": -0.067,
             "cost_r": 0.014,
-            "sd": 0.4707,
-            "ci_lo": -0.195,
+            "sd": 0.4527,
+            "ci_lo": -0.19,
             "ci_hi": 0.03
           }
         },
         "donchian20": {
           "label": "20本ブレイク（順張り）",
           "all": {
-            "n": 849,
+            "n": 842,
             "winrate": 40,
-            "avg_r": -0.007,
-            "avg_r_gross": 0.007,
+            "avg_r": -0.009,
+            "avg_r_gross": 0.005,
             "cost_r": 0.014,
-            "sd": 1.2157,
-            "ci_lo": -0.089,
-            "ci_hi": 0.074
+            "sd": 1.2142,
+            "ci_lo": -0.091,
+            "ci_hi": 0.073
           },
           "first_half": {
-            "n": 438,
+            "n": 431,
             "winrate": 38,
-            "avg_r": -0.065,
-            "avg_r_gross": -0.052,
+            "avg_r": -0.071,
+            "avg_r_gross": -0.057,
             "cost_r": 0.014,
-            "sd": 1.2101,
-            "ci_lo": -0.179,
-            "ci_hi": 0.048
+            "sd": 1.207,
+            "ci_lo": -0.185,
+            "ci_hi": 0.043
           },
           "second_half": {
-            "n": 414,
+            "n": 412,
             "winrate": 43,
-            "avg_r": 0.057,
-            "avg_r_gross": 0.071,
+            "avg_r": 0.055,
+            "avg_r_gross": 0.07,
             "cost_r": 0.015,
-            "sd": 1.2208,
-            "ci_lo": -0.061,
-            "ci_hi": 0.174
+            "sd": 1.2196,
+            "ci_lo": -0.063,
+            "ci_hi": 0.173
           }
         },
         "meanrev": {
           "label": "BB外＋RSI過熱の逆張り",
           "all": {
-            "n": 180,
+            "n": 178,
             "winrate": 44,
-            "avg_r": 0.005,
-            "avg_r_gross": 0.018,
+            "avg_r": 0.007,
+            "avg_r_gross": 0.02,
             "cost_r": 0.013,
-            "sd": 1.1165,
-            "ci_lo": -0.159,
-            "ci_hi": 0.168
+            "sd": 1.1192,
+            "ci_lo": -0.157,
+            "ci_hi": 0.171
           },
           "first_half": {
-            "n": 93,
-            "winrate": 46,
-            "avg_r": 0.079,
-            "avg_r_gross": 0.092,
+            "n": 92,
+            "winrate": 47,
+            "avg_r": 0.088,
+            "avg_r_gross": 0.101,
             "cost_r": 0.013,
-            "sd": 1.1459,
-            "ci_lo": -0.154,
-            "ci_hi": 0.312
+            "sd": 1.1456,
+            "ci_lo": -0.146,
+            "ci_hi": 0.323
           },
           "second_half": {
-            "n": 87,
+            "n": 86,
             "winrate": 41,
-            "avg_r": -0.075,
-            "avg_r_gross": -0.061,
+            "avg_r": -0.08,
+            "avg_r_gross": -0.066,
             "cost_r": 0.014,
-            "sd": 1.0851,
-            "ci_lo": -0.303,
-            "ci_hi": 0.153
+            "sd": 1.0903,
+            "ci_lo": -0.311,
+            "ci_hi": 0.15
           }
         },
         "session_break": {
           "label": "東京レンジ→ロンドンブレイク",
           "all": {
-            "n": 472,
+            "n": 469,
             "winrate": 40,
-            "avg_r": 0.016,
-            "avg_r_gross": 0.031,
+            "avg_r": 0.023,
+            "avg_r_gross": 0.038,
             "cost_r": 0.015,
-            "sd": 1.1922,
-            "ci_lo": -0.091,
-            "ci_hi": 0.124
+            "sd": 1.1931,
+            "ci_lo": -0.085,
+            "ci_hi": 0.131
           },
           "first_half": {
-            "n": 230,
-            "winrate": 39,
-            "avg_r": -0.015,
-            "avg_r_gross": -0.001,
+            "n": 227,
+            "winrate": 40,
+            "avg_r": -0.002,
+            "avg_r_gross": 0.013,
             "cost_r": 0.014,
-            "sd": 1.1929,
-            "ci_lo": -0.169,
-            "ci_hi": 0.139
+            "sd": 1.1952,
+            "ci_lo": -0.157,
+            "ci_hi": 0.154
           },
           "second_half": {
             "n": 242,
@@ -486,44 +486,44 @@
         "random": {
           "label": "★対照群：無作為エントリー",
           "all": {
-            "n": 515,
-            "winrate": 38,
-            "avg_r": -0.028,
-            "avg_r_gross": -0.014,
+            "n": 490,
+            "winrate": 41,
+            "avg_r": 0.004,
+            "avg_r_gross": 0.019,
             "cost_r": 0.014,
-            "sd": 1.0917,
-            "ci_lo": -0.123,
-            "ci_hi": 0.066
+            "sd": 1.0819,
+            "ci_lo": -0.091,
+            "ci_hi": 0.1
           },
           "first_half": {
-            "n": 252,
-            "winrate": 38,
-            "avg_r": -0.068,
-            "avg_r_gross": -0.053,
+            "n": 258,
+            "winrate": 40,
+            "avg_r": 0.032,
+            "avg_r_gross": 0.046,
             "cost_r": 0.014,
-            "sd": 1.0279,
-            "ci_lo": -0.195,
-            "ci_hi": 0.059
+            "sd": 1.0288,
+            "ci_lo": -0.094,
+            "ci_hi": 0.157
           },
           "second_half": {
-            "n": 241,
-            "winrate": 37,
-            "avg_r": -0.043,
-            "avg_r_gross": -0.028,
+            "n": 237,
+            "winrate": 38,
+            "avg_r": 0.019,
+            "avg_r_gross": 0.034,
             "cost_r": 0.015,
-            "sd": 1.0565,
-            "ci_lo": -0.176,
-            "ci_hi": 0.09
+            "sd": 1.092,
+            "ci_lo": -0.12,
+            "ci_hi": 0.158
           }
         }
       },
       "noise_floor": {
         "seeds": 24,
-        "min": -0.201,
-        "p05": -0.114,
-        "median": -0.014,
-        "p95": 0.083,
-        "max": 0.107
+        "min": -0.105,
+        "p05": -0.072,
+        "median": -0.02,
+        "p95": 0.044,
+        "max": 0.048
       },
       "stop_width": {
         "rule": "session_break",
@@ -532,50 +532,50 @@
           {
             "slm_mult": 1.0,
             "slm": 1.8,
-            "n": 472,
+            "n": 469,
             "winrate": 40,
-            "avg_r": 0.016,
-            "avg_r_gross": 0.031,
+            "avg_r": 0.023,
+            "avg_r_gross": 0.038,
             "cost_r": 0.015,
-            "sd": 1.1922,
-            "ci_lo": -0.091,
-            "ci_hi": 0.124
+            "sd": 1.1931,
+            "ci_lo": -0.085,
+            "ci_hi": 0.131
           },
           {
             "slm_mult": 1.5,
             "slm": 2.7,
-            "n": 361,
+            "n": 358,
             "winrate": 45,
-            "avg_r": -0.02,
-            "avg_r_gross": -0.011,
+            "avg_r": -0.012,
+            "avg_r_gross": -0.002,
             "cost_r": 0.01,
-            "sd": 0.9574,
-            "ci_lo": -0.119,
-            "ci_hi": 0.079
+            "sd": 0.9571,
+            "ci_lo": -0.111,
+            "ci_hi": 0.088
           },
           {
             "slm_mult": 2.0,
             "slm": 3.6,
-            "n": 250,
+            "n": 249,
             "winrate": 49,
-            "avg_r": -0.002,
-            "avg_r_gross": 0.005,
+            "avg_r": 0.002,
+            "avg_r_gross": 0.009,
             "cost_r": 0.007,
-            "sd": 0.818,
-            "ci_lo": -0.103,
-            "ci_hi": 0.099
+            "sd": 0.8154,
+            "ci_lo": -0.099,
+            "ci_hi": 0.103
           },
           {
             "slm_mult": 3.0,
             "slm": 5.4,
-            "n": 115,
-            "winrate": 58,
-            "avg_r": 0.064,
-            "avg_r_gross": 0.068,
+            "n": 117,
+            "winrate": 56,
+            "avg_r": 0.056,
+            "avg_r_gross": 0.061,
             "cost_r": 0.004,
-            "sd": 0.6723,
-            "ci_lo": -0.059,
-            "ci_hi": 0.187
+            "sd": 0.6698,
+            "ci_lo": -0.065,
+            "ci_hi": 0.177
           }
         ]
       }
