@@ -8876,5 +8876,64 @@ class WatchStudyTest(RunTestCase):
         r = self.W.judge(self._parts(lambda k, t: -0.6 + noise(k)))
         self.assertEqual(r["directive"], {"rule": None, "always": "売る"})
 
+
+class EntryStudyTest(RunTestCase):
+    """エントリーの根拠の検証（2026-12-22 事前登録）。numpy が無い環境では判定の試験だけ飛ばす。"""
+
+    def setUp(self):
+        super().setUp()
+        import entry_study as E
+        self.E = E
+        self.addCleanup(setattr, F, "ENTRY_SINK", None)
+
+    def test_features_use_only_the_past(self):
+        """合図の足より後の値動きを書き換えても、指標は1つも変わらない（未来を覗いていない）。"""
+        F.MODE = "mtf"; F.P = F.PARAMS["mtf"]
+        F.STATS_DAYS = dict(F.STATS_DAYS, mtf=60); F.STATS_MAX_BARS = dict(F.STATS_MAX_BARS, mtf=10 ** 6)
+        got = []
+
+        def sink(sym, times, oh, closes, i, side, entry, tp, sl, slp, S, sim, cand, cost, days, bar):
+            x = self.E.Ctx(F, sym, days); d = 1 if side == "買い" else -1; S = dict(S, sym=sym)
+            a = self.E.features(F, x, times[i], oh, closes, i, d, S, cost, bar)
+            cut = lambda v: v[:i + 1]
+            b = self.E.features(F, x, times[i], cut(oh), cut(closes), i, d, {k: (cut(v) if isinstance(v, list) else v) for k, v in S.items()}, cost, bar)
+            al = [x.at(tf, times[i])[1] for tf in F.MTF_TFS]
+            got.append((a, b, al, d))
+            k = self.E.brk_exit(F, x, sym, times, oh, i, side, entry, tp, sl, slp * F.PIP_SIZE, S)
+            if k is not None:
+                self.assertTrue(-1.0 <= k <= F.P["tsr"] + 1e-9)
+        F.ENTRY_SINK = sink
+        for s in F.SYMBOLS:
+            F.compute_signal_stats(s)
+        full = [g for g in got if g[0]]
+        self.assertGreater(len(full), 5)
+        for a, b, al, d in got:
+            self.assertEqual(a, b)
+            self.assertEqual(al, [d, d], "mtf の合図なのに上位足が揃っていない＝検証の切り方が違う")
+        for a, *_ in full:
+            self.assertEqual(len(a), len(self.E.FEATS)); self.assertEqual(len(self.E.LABEL), len(self.E.FEATS))
+
+    def test_judge_finds_real_signal_and_rejects_noise(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy が無い")
+        r = np.random.default_rng(1); n = 9000; k = len(self.E.FEATS)
+        t = np.sort(r.integers(0, 15 * 365 * 86400000, n)); X = r.normal(size=(n, k)); noise = r.normal(size=n)
+        P = np.arange(n) * 3 // n; h = np.arange(n) * 2 // n
+        y = 0.25 * X[:, 1] - 0.2 * X[:, 4] + noise
+        good = self.E.fit_mode((t, y, X), P, (t + 10 ** 12, 0.25 * X[:, 1] - 0.2 * X[:, 4] + r.permutation(noise), X), h, ml=False)
+        self.assertTrue({"adx", "stretch"} <= set(good["chosen"]))
+        self.assertLessEqual(len(good["chosen"]), 3)
+        null = self.E.fit_mode((t, noise, X), P, (t, r.permutation(noise), X), h, ml=False)
+        fake = self.E.fit_mode((t, y, X), P, (t, r.permutation(noise), X), h, ml=False)      # 選ぶ期間でだけ効いた物
+        out = self.E.finish({"a": good, "b": null, "c": fake})
+        self.assertTrue(out["a"]["usable"] and out["a"]["winning"])
+        self.assertFalse(out["b"]["usable"]); self.assertFalse(out["c"]["usable"])
+        g = out["a"]["check"]["grades"]; self.assertGreater(g["A"]["avg_r"], g["B"]["avg_r"]); self.assertGreater(g["B"]["avg_r"], g["C"]["avg_r"])
+        per = np.arange(n) * 5 // n; sell = noise * 0.2
+        self.assertEqual(self.E.judge_exits(np.stack([t, sell, noise, sell + 0.05 + 0.2 * r.normal(size=n)], 1), per)["rule"], "brk")
+        self.assertEqual(self.E.judge_exits(np.stack([t, sell, noise, sell + 0.2 * r.normal(size=n)], 1), per)["rule"], "sell")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
