@@ -3489,6 +3489,11 @@ class ForwardBackfillTest(unittest.TestCase):
 
     def test_the_three_swing_signals_are_there(self):
         got = self._backfilled()
+        # 記録は新しい300件だけ残る。2026-09-18 の3件が上限で押し出された後は、確かめる物が無い
+        es = self._entries()
+        first = int(datetime.datetime(2026, 9, 19, tzinfo=F.JST).timestamp() * 1000)
+        if len(es) >= 300 and min(x["ts"] for x in es) > first:
+            self.skipTest("9/18 の記録は上限300件の外へ出た")
         self.assertEqual(len(got), 3, "復元した記録の数が違う")
         self.assertEqual(sorted(x["sym"] for x in got),
                          ["AUD_JPY", "EUR_JPY", "GBP_JPY"])
