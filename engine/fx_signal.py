@@ -2117,6 +2117,43 @@ def sub_modes():
     return out[:2]            # 増やしすぎると通知が埋もれるので2つまで
 
 
+# ===== エントリーの根拠（2026-12-22。engine/evidence.py） =====
+# 以前の総合スコアは、実際の取引258件でも1年検証でも、高いほど儲かる関係が無かった。
+# 23年（15年で選び8年で答え合わせ）で合格した指標だけの点数に置き換えた。
+#   🟢根拠あり … LINEとメール / 🟡五分五分 … メールだけ / 🔴見送り … 送らない（画面には出す）
+_EVI_TAB = None            # この回で使う表（main が入れる）
+_EVI = {}                  # この回の 通貨→{モード:{buy,sell}}
+_PREV_EVI = {}             # 前回の 通貨→判定（合図が続いている間に🟢へ上がったかを見る）
+_ENTRY_ST = {}             # 送る文 → 判定(win/even/lose)
+
+
+def load_evidence():
+    import evidence
+    return evidence.table(read_json(BT_FILE) or {})
+
+
+def evidence_of(symbol, mode, side):
+    """side は 'long'/'short' か '買い'/'売り'。根拠の表が無い時は None（以前と同じ動き）。"""
+    if not _EVI_TAB:
+        return None
+    if symbol not in _EVI:
+        import evidence
+        _EVI[symbol] = evidence.both(sys.modules[__name__], _EVI_TAB, symbol, tuple(PARAMS))
+    return (_EVI[symbol].get(mode) or {}).get("buy" if side in ("long", "買い") else "sell")
+
+
+def evidence_text(mode, ev):
+    if not ev or not _EVI_TAB:
+        return ""
+    import evidence
+    return evidence.text(_EVI_TAB, mode, ev)
+
+
+def entry_to_line(text):
+    """エントリーの合図をLINEにも送るか。根拠の表がある時は🟢だけ（表が無い時は以前どおり送る）。"""
+    return _ENTRY_ST.get(text) in (None, "win")
+
+
 def sub_mode_signals(data, subs=None):
     """副モードのシグナルを本文の断片にして返す。運用モードの判定には触らない。
 
@@ -2175,21 +2212,28 @@ def sub_mode_signals(data, subs=None):
                 if not rearmed:
                     continue
                 d = 1 if sig == "買い" else -1
+                ev = evidence_of(sym, m, sig)
+                if ev and ev["st"] == "lose":          # 過去8年で負けが確定している場面は送らない
+                    print(f"[INFO] 参考 {m} {sym} {sig}: 根拠の判定が🔴見送りのため送らない（{ev.get('pts')}点）")
+                    continue
                 tp = sc["price"] + d * sc["tp_pips"] * PIP_SIZE
                 sl = sc["price"] - d * sc["sl_pips"] * PIP_SIZE
                 out.append(
                     f"🔎 参考：{MODE_LABEL.get(m, m)} {sym} {sig}\n"
                     f"  ※運用は{MODE_LABEL.get(MODE, MODE)}です。これは別モードの合図です"
                     f"（アプリを開いていれば前向き検証にも残ります）\n"
+                    + evidence_text(m, ev) +
                     f"  条件：{flabel}"
-                    + (f"（この条件での実測 {fr}／絞り込み前は -0.077R）" if fr else "")
+                    + (f"（この条件での実測 {fr}／絞り込み前は -0.077R）" if fr and not ev else "")
                     + f"\n"
                     f"  ADX{sc.get('adx')} RSI{sc.get('rsi')} スコア{sc['score']:+.2f}\n"
                     f"  推奨 TP:+{sc['tp_pips']}pips / SL:-{sc['sl_pips']}pips\n"
                     f"  📍{sc['price']:.3f}で建てた場合のOCO → TP {tp:.3f} / SL {sl:.3f}\n"
                     f"  ▶登録するときは必ずモードを「{MODE_LABEL.get(m, m)}」にしてください"
                     f"（別モードの物差しで監視すると利確/損切りの判断がずれます）"
-                    + hist5_line(m, sym) + hist5_session_line(m) + intervention_line(sig))
+                    + ("" if ev else hist5_line(m, sym) + hist5_session_line(m)) + intervention_line(sig))
+                if ev:
+                    _ENTRY_ST[out[-1]] = ev["st"]
                 events.append((sig, sym))
     # 合図が消えた組み合わせも「消えた」と記録する（次に出た時は新規扱いになる）
     try:
@@ -2721,7 +2765,8 @@ def stamp_new_entries(data):
             # entry=エントリーした瞬間の値 / logged=記録した時の値（アプリ経由でない登録）
             "ctx_src": "entry" if from_entry else "logged",
             # アプリが記録した総合判定（confluence）。エントリー時点の値。
-            "conf_pct": p.get("entry_score"), "conf_mark": p.get("entry_mark"),
+            "conf_pct": p.get("entry_score"), "conf_mark": p.get("entry_mark"), "evi": p.get("entry_evi") or ({k: v for k, v in (evidence_of(p.get("symbol"), pos_mode(p), p.get("side", "long")) or {}).items()
+                                                  if k in ("pts", "g", "st")} or None),
             # 強さはそのモードが向きを決める点数で測る（スイングは tech）
             "strength": (lambda _s: _entry_strength(_s, rsi_v, side, th)
                          if pmode == MODE else _strength_in_mode(pmode, _s, rsi_v, side, th))(
@@ -3324,7 +3369,8 @@ def load_prev_state():
                 out[op["id"]] = {"adv_level": op.get("adv_level"), "mfe": op.get("mfe"),
                                  "basis": op.get("basis"), "lock_r": op.get("lock_r"),
                                  "overstay": op.get("overstay"), "oversize": op.get("oversize"), "ext": op.get("ext"),
-                                 "ext_tp": op.get("ext_tp"), "ext_sl": op.get("ext_sl")}
+                                 "ext_tp": op.get("ext_tp"), "ext_sl": op.get("ext_sl"),
+                                 "evi": op.get("evi"), "sell": op.get("sell")}
     except Exception:
         pass
     return out
@@ -3365,9 +3411,9 @@ def mtf_basis(symbol, side):
 # 根拠の変化の通知文。数字は 2026-10-05 の1年検証（mtf 706件）から。
 BASIS_TEXT = {
     "weak": ("⚠️ 根拠が弱まった",
-             "上位足の一部がレンジになりました（入った時は全部が建てた方向）。\n"
-             "  ※1年検証では、ここで降りてもOCOのまま持っても平均はほぼ同じでした"
-             "（OCOのまま +0.01R ／ ここで降りる +0.02R）。含み損益と合わせて判断してください。"),
+             "1時間足か4時間足の動きが、建てた方向から外れました（入った時は全部が建てた方向）。\n"
+             "  ※一息つくだけで、また同じ向きに戻ることも多い変化です（約8割）。\n"
+             "  保有か売却かは、保有カードと「💰売却」の通知で知らせます。"),
     "gone": ("⛔ 根拠がなくなった",
              "建てた方向と逆向きの上位足が出ました。入った理由（上位足の向きに乗る）は今は成り立っていません。"),
     "back": ("✅ 根拠が戻った",
@@ -3603,6 +3649,64 @@ def tp_ext_message(prev_stage, p, info, side, mode, mfe_price, lock_r=None):
     return stage, None, {"tp": new_tp}
 
 
+# ===== 上位足フォローの「🟡利確検討」を、保有か売却かの指示にする（2026-12-22） =====
+# 23年・15,190回の検証（backtest.json の mtf_exit_study）で、結果を見る前に決めた手順で決めた:
+#   根拠A（80点以上）… 🟡でも持つ（1回平均 +0.070R。🟡で売ると +0.054R）
+#   それ以外        … 🟡で売る（B: +0.028R / C: -0.001R。持つと B: +0.022R / C: -0.042R）
+# 検証は確定した15分足の終値で判定しているので、本番も確定した足で決める（途中の値で点いたり消えたりさせない）。
+# 一度「売却」を出したら戻さない（検証も最初の🟡で売った結果のため）。
+def watch_confirmed(p, side):
+    """最後に確定した15分足（建てた後の足）で、含み益があり🟡の条件を満たすか。"""
+    import evidence
+    with use_mode("mtf"):
+        ts, oh = evidence.bars(sys.modules[__name__], p["symbol"])
+        if len(oh) < 60 or ts[-1] < (pos_opened_ms(p) or 0) - 600000:
+            return False
+        d = 1 if side == "long" else -1
+        if (oh[-1][2] - float(p["entry"])) * d <= 0:
+            return False
+        sc = score_pair(p["symbol"], oh[-400:])
+        if not sc:
+            return False
+        rv = sc.get("rsi", 50)
+        return bool(hold_alignment(p["symbol"], sc, d) < P["th"] or (rv >= 70 if d > 0 else rv <= 30)
+                    or (sc.get("adx") or 0) < ADX_WEAK)
+
+
+def position_grade(p, side, prev):
+    """建てた時の根拠の評価(A/B/C)。登録した時の値 → 前回までに覚えた値 → 建てて1時間以内なら今の値。"""
+    g = (p.get("entry_evi") or {}).get("g") or prev.get("evi")
+    if g in ("A", "B", "C"):
+        return g
+    at = pos_opened_ms(p)
+    if at and datetime.datetime.now(JST).timestamp() * 1000 - at < 3600000:
+        return (evidence_of(p["symbol"], "mtf", side) or {}).get("g")
+    return None
+
+
+def decide_watch(adv, p, info, side, prev):
+    """🟡利確検討・🟡様子見を、保有/売却のどちらかに決める。指標の発表前・スプレッド拡大・🎯・🛑はそのまま。"""
+    g = adv["evi"] = position_grade(p, side, prev)
+    adv["sell"] = bool(prev.get("sell"))
+    if adv["level"] in ("take", "cut"):
+        return
+    watch = "利確検討" in adv["label"] and "重要指標" not in adv["reason"]
+    if g != "A" and watch and not adv["sell"]:
+        adv["sell"] = watch_confirmed(p, side)
+        if not adv["sell"]:
+            adv.update(label="🟢 保有", level="hold", reason=f"売却の合図はまだです（15分足の確定で判定）。{adv['reason']}")
+            return
+    if adv["sell"]:
+        if "利確検討" in adv["label"] or adv["level"] == "hold" or "様子見" in adv["label"]:
+            adv.update(level="take", label="💰 売却", reason="根拠が弱まりました。23年の検証では、ここで売る方が持ち続けるより"
+                       "損が少なく、成績も同じか少し上でした" + (f"（{adv['reason']}）" if watch else "（合図は出済み）"))
+    elif watch:
+        adv.update(level="hold", label="🟢 保有", reason=f"根拠が強い取引（80点以上）は、一息ついても持つ方が23年の成績が良いです。"
+                   f"OCOのまま持ってください（{adv['reason']}）")
+    elif "様子見" in adv["label"]:
+        adv.update(level="hold", label="🟢 保有", reason="売却の合図はまだです。OCOのまま持ってください")
+
+
 def check_positions(data, ticker, prev_state=None, stats=None, market_open=True):
     """保有ポジションを評価して通知メッセージと判定マップを返す。
        戻り値は (mail_msgs, line_msgs, advice_map, pos_events)。
@@ -3631,6 +3735,11 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
             adv = position_advice(p_eval, ticker, sc, prev.get("mfe"))
         if adv:
             adv["mode"] = pmode
+            if pmode == "mtf" and _EVI_TAB:
+                try:
+                    decide_watch(adv, p, info, side, prev)
+                except Exception as e:
+                    warn(f"保有/売却の判定に失敗 {p.get('symbol')}: {e}", tag="watch", surface=False)
         print(f"[INFO] {info['symbol']} {side} 建値{info['entry']} 現在{info['current']} "
               f"{info['pips']:+}pips {info['yen']:+,}円" + (f" [{adv['label']} {adv['reason']}]" if adv else ""))
         if adv and adv.get("mode") == "mtf":
@@ -3644,7 +3753,9 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                 key, msg = basis_message(prev.get("basis"), cur, info, side, "mtf")
                 if msg:
                     mail_msgs.append(msg)
-                    line_msgs.append(("basis", msg))
+                    # 一息ついた・戻った は迷いのもとなのでメールだけ（降りる時は「💰売却」を送る）。逆向きになった時はLINEへ
+                    if key == "gone" or not _EVI_TAB:
+                        line_msgs.append(("basis", msg))
                     pos_events.append(("basis_" + key, info["symbol"]))
         # 1つの建玉で合計リスクの上限を超えていたら、登録された直後に1回だけ知らせる（LINEとメール）
         if adv:
@@ -3686,7 +3797,7 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                 mail_msgs.append(msg)
                 line_msgs.append(("exit", msg))
                 pos_events.append(("lock", info["symbol"]))
-        if adv and market_open:
+        if adv and market_open and not adv.get("sell"):
             try:
                 # 5分ごとの確認の合間に元のTPへ触れていたら、OCOは約定しているはず（2026-12-02 GBP/JPY:
                 # 15:20 は約8割、15:25 には高値がTPに触れて約定済みなのに「93%」で伸ばす合図を出した）。
@@ -4185,6 +4296,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                             if sc.get("sl_pips") else None,
             "spread": spw,
             "mtf": mtf,
+            "evi": {m: {k: evidence_of(sym, m, k2) for k, k2 in (("buy", "long"), ("sell", "short"))}
+                    for m in PARAMS} if _EVI_TAB else None,
             # 実測(1年)の型別プロファイル。判定には使わず、表示だけに使う。
             "fast": fast_profile(sc, sig),
             "skip_reason": skip_reason,
@@ -4206,7 +4319,11 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         if market_open and sig:
             rearmed = sig == (prev_signals or {}).get(sym) or signal_rearmed(MODE, sym, sig)
             mark_seen(MODE, sym, sig)
-        if market_open and sig and entry and sig != (prev_signals or {}).get(sym) and rearmed:
+        # 合図が続いている間に根拠が🟢へ上がった時も知らせる（🔴で送らなかった合図を取りこぼさない）
+        ev = evidence_of(sym, MODE, sig) if sig else None
+        raised = bool(ev and ev["st"] == "win" and sig == (prev_signals or {}).get(sym)
+                      and _PREV_EVI.get(sym) in ("even", "lose"))
+        if market_open and sig and entry and (raised or (sig != (prev_signals or {}).get(sym) and rearmed)):
             rtxt = " / ".join(sc["reasons"])
             arrow = "以下" if sig == "買い" else "以上"
             # mtfは「上位足の方向へ、短期の逆行が一定まで進んだところ」で入る設計。
@@ -4214,6 +4331,9 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
             # スコア基準の強弱判定はこのモードでは意味を持たないので、
             # 何を見て入るのかをそのまま書く（受け手が矛盾と誤解しないように）。
             pull = P.get("rule") == "mtf_pullback"
+            if ev and ev["st"] == "lose":
+                print(f"[INFO] {sym} {sig}: 根拠の判定が🔴見送りのため通知しない（{ev.get('pts')}点）")
+                continue
             if pull:
                 lo, hi = MTF_PULLBACK_RSI
                 need = f"RSI{lo}以下" if sig == "買い" else f"RSI{hi}以上"
@@ -4250,6 +4370,9 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                 score_txt = (f"  スコア{sc['score']:+.2f}"
                              f"（テク{sc['tech']:+.2f}/ファンダ{sc['fund']:+.2f}） {s_mark}\n"
                              f"  {rtxt}\n")
+            if ev:
+                # 意味の無かったスコアと強弱は書かず、過去の実績で裏付けのある物だけを書く
+                score_txt = evidence_text(MODE, ev) + (f"  {s_mark}\n" if pull else "")
             notify.append(f"{'🟢' if sig=='買い' else '🔴'} {sym} {sig}"
                           f"（{MODE_LABEL.get(MODE, MODE)}）\n"
                           + score_txt
@@ -4260,8 +4383,10 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                           f"   ・{valid_min}分以内（{entry['valid_until']}まで）\n"
                           f"   ・現在値が {entry['entry_limit']} {arrow}なら可"
                           f"（+{entry['maxchase_pips']}pipsまで追い、超過は見送り）"
-                          + mtf_txt + stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE)
+                          + mtf_txt + (stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE) if not ev else "")
                           + intervention_line(sig))
+            if ev:
+                _ENTRY_ST[notify[-1]] = ev["st"]
             sig_events.append((sig, sym))
 
     open_pos, closed_pos = [], []
@@ -4274,6 +4399,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                            "mfe":adv.get("mfe"), "profit_atr":adv.get("profit_atr"),
                            "mode":adv.get("mode"), "basis":adv.get("basis"),
                            "basis_label":adv.get("basis_label"), "lock_r":adv.get("lock_r"),
+                           "evi":adv.get("evi"), "sell":adv.get("sell"),
                            "overstay":adv.get("overstay"), "oversize":adv.get("oversize"), "ext":adv.get("ext"),
                            "ext_tp":adv.get("ext_tp"), "ext_sl":adv.get("ext_sl")})
             open_pos.append(op)
@@ -4308,6 +4434,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
         "generated_at": datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST"),
         "market_open": market_open, "mode": MODE, "blackout": any_blackout,
         "weights": {"tech": TECH_W, "fund": FUND_W},
+        **({"evi_tab": {m: {k: v for k, v in t.items() if k != "model"} for m, t in _EVI_TAB.items()}} if _EVI_TAB else {}),
         **({"hist5": hist5_table()} if hist5_table() else {}),
         **({"hist5_sess": {m: hist5_sessions(m) for m in load_hist5()}} if load_hist5() else {}),
         **({"intervention": dict(_INTV, evidence=intervention_evidence())}
@@ -4834,7 +4961,17 @@ def main():
             record_quotes(ticker)
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
-    global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY
+    global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY, _EVI_TAB
+    _EVI.clear(); _ENTRY_ST.clear(); _PREV_EVI.clear()
+    for x in (read_json(STATUS_FILE) or {}).get("pairs") or []:
+        e = ((x.get("evi") or {}).get(MODE) or {}).get("buy" if x.get("signal") == "買い" else "sell")
+        if x.get("signal") and e:
+            _PREV_EVI[x.get("symbol")] = e.get("st")
+    try:
+        _EVI_TAB = load_evidence()
+    except Exception as e:
+        _EVI_TAB = None
+        warn(f"根拠の表を読めませんでした: {e}", tag="evidence")
     try:
         _CARRY = load_carry()
     except Exception as e:
@@ -4892,7 +5029,7 @@ def main():
     # m1=推奨レベル設定（情報）, m2=保有中の利確/損切り/利確検討（要判断）, notify=エントリーシグナル
     # LINE: 無料枠オーバー中(LINE_ENABLED=False)は一切送らない。Trueでも保有中の最重要(take/cut)だけ。
     # LINE: シグナル通知＋mtf建玉の根拠の変化（NOTIFY_BASIS_TO_LINE）。利確/損切りはメールだけ（OCO運用のため）。
-    line_parts = (((list(notify) if NOTIFY_ENTRY_TO_LINE else [])
+    line_parts = ((([t for t in notify if entry_to_line(t)] if NOTIFY_ENTRY_TO_LINE else [])
                    + (list(sub_parts) if (NOTIFY_ENTRY_TO_LINE and NOTIFY_SUB_TO_LINE) else [])
                    + [t for k, t in m2_line
                       if (k == "basis" and NOTIFY_BASIS_TO_LINE) or (k == "pos" and NOTIFY_POSITION_TO_LINE)
@@ -4925,7 +5062,8 @@ def main():
                                   f"【FX/{MODE}】{'🚨🚨' if _alert['night'] else '🚨'}急落注意日 / ", 1)
     # 1行目に要約を置く。LINEの通知プレビューとメール件名の両方が中身で分かるようになる。
     head = f"{subject[len(f'【FX/{MODE}】'):]}\n📊 FX通知 [{MODE}] {now_str}\n\n"
-    tail = "\n\n※スコアは目安です。最適値の保証ではなく自己責任で。"
+    tail = "\n\n※過去の実績で、これからの利益を約束するものではありません。" if _EVI_TAB else \
+           "\n\n※スコアは目安です。最適値の保証ではなく自己責任で。"
     # エントリーの合図がある回だけ、株の地合い（株オラクル・GLOBE ORACLE）を2行添える。判定には使わない。
     if market_open and (notify or sub_parts):
         tail = xmarket_note() + tail

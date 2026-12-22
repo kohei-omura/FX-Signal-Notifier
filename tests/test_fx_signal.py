@@ -138,6 +138,10 @@ class RunTestCase(unittest.TestCase):
         F.notify_line = lambda t: self.sent["line"].append(t)
         F.notify_mail = lambda s, b: self.sent["mail"].append((s, b))
         self.addCleanup(setattr, F, "_carry_json", F._carry_json)
+        for _n in ("load_evidence", "_EVI_TAB"):
+            self.addCleanup(setattr, F, _n, getattr(F, _n))
+        F.load_evidence = lambda: None; F._EVI_TAB = None    # 根拠の表は専用のテストだけが入れる
+        F._EVI.clear(); F._PREV_EVI.clear(); F._ENTRY_ST.clear()
         F._carry_json = lambda name: None          # 姉妹アプリのファイルを本当に取りに行かない
         mock_api.fail_mode = None
         self.addCleanup(setattr, mock_api, "fail_mode", None)
@@ -9020,6 +9024,140 @@ class EntryStudyTest(RunTestCase):
         per = np.arange(n) * 5 // n; sell = noise * 0.2
         self.assertEqual(self.E.judge_exits(np.stack([t, sell, noise, sell + 0.05 + 0.2 * r.normal(size=n)], 1), per)["rule"], "brk")
         self.assertEqual(self.E.judge_exits(np.stack([t, sell, noise, sell + 0.2 * r.normal(size=n)], 1), per)["rule"], "sell")
+
+
+class EvidenceTest(RunTestCase):
+    """エントリーの根拠（点数・実績）と、上位足フォローの保有/売却の指示。"""
+
+    def setUp(self):
+        super().setUp()
+        import evidence as V
+        self.V = V
+        with open(os.path.join(ROOT, "data", "backtest.json"), encoding="utf-8") as f:
+            self.tab = V.table(json.load(f))
+
+    def test_state_comes_from_the_check_period(self):
+        t = self.tab
+        self.assertEqual({g: s["st"] for g, s in t["mtf"]["g"].items()}, {"A": "win", "B": "even", "C": "lose"})
+        self.assertEqual({g: s["st"] for g, s in t["day"]["g"].items()}, {"A": "even", "B": "even", "C": "lose"})
+        self.assertFalse(t["swing"]["usable"])
+        self.assertEqual(self.V.judge(t, "scalp", {}, 1)["st"], "lose")
+        self.assertIsNone(self.V.judge(t, "swing", {}, 1)["pts"], "見分けられないモードに点数を付けている")
+
+    def test_points_match_the_grades(self):
+        last = -1
+        for z in range(-60, 61):
+            e = self.V.judge(self.tab, "mtf", {"mom24": z, "pips24": z}, 1)
+            self.assertGreaterEqual(e["pts"], last); last = e["pts"]
+            self.assertEqual(e["g"], "A" if e["pts"] >= 80 else "B" if e["pts"] >= 50 else "C")
+            self.assertEqual(e, self.V.judge(self.tab, "mtf", {"mom24": -z, "pips24": -z}, -1) | {"why": e["why"]}, "買いと売りで物差しが違う")
+
+    def test_live_value_equals_the_study_value(self):
+        """本番の計算が、検証で使った計算と同じ値になる（別の物差しを運用しない）。"""
+        import entry_study as E
+        import random
+        F.MODE = "mtf"; F.P = F.PARAMS["mtf"]; r = random.Random(3); px = 150.0; ts, oh = [], []
+        t = datetime.datetime(2026, 11, 2, 7, 0, tzinfo=F.JST)
+        while t < datetime.datetime(2026, 12, 4, 23, 0, tzinfo=F.JST):          # 3週間以上・週末をはさむ15分足
+            if not F.fx_closed(t):
+                px += r.gauss(0, 0.05); ts.append(int(t.timestamp() * 1000)); oh.append((px + 0.03, px - 0.03, px))
+            t += datetime.timedelta(minutes=15)
+        c = [x[2] for x in oh]
+        S_ = {"sym": "USD_JPY", "ef": F.ema_series(c, 9), "es": F.ema_series(c, 21), "rsi": F.rsi_series(c, 14), "md": F.macd_hist_series(c, 12, 26, 9),
+              "bb": F.bb_series(c, 20, 2.0), "atr": F.atr_series(oh, 14), "adx": F.adx_series(oh, 14)}
+        x4 = types.SimpleNamespace(at=lambda tf, t: (50, 1, 1), e120=[150.0] * 60)
+        self.addCleanup(setattr, self.V, "bars", self.V.bars)
+        for i in range(700, len(oh), 61):
+            sl = S_["atr"][i] * F.P["slm"] / F.PIP_SIZE
+            f = E.features(F, x4, ts[i], oh, c, i, 1, S_, F.SPREAD_PIPS["USD_JPY"] / sl, 15)
+            self.V.bars = lambda *a, i=i: (ts[i - 399:i + 1], oh[i - 399:i + 1])
+            x = self.V.raw(F, "USD_JPY")
+            for k in ("mom24", "stretch", "cost", "europe"):
+                v = f[E.FEATS.index(k)]
+                self.assertAlmostEqual(x[k], v, delta=abs(v) * 0.01 + 1e-6, msg=(k, i))
+
+    def _entry_run(self, st, prev=None):
+        """USD_JPY に必ず買いの合図を出し、根拠の判定を st にして main を1回。"""
+        F.load_evidence = lambda: self.tab
+        self.write(F.POSITIONS_FILE, {"positions": []}); self.write(F.MODE_FILE, {"mode": "mtf"})
+        self.addCleanup(setattr, F, "score_pair", F.score_pair); self.addCleanup(setattr, F, "evidence_of", F.evidence_of)
+        real = F.__dict__["score_pair"]
+        F.score_pair = lambda sym, oh=None: dict(real(sym, oh), side="買い" if sym == "USD_JPY" else None)
+        self.addCleanup(setattr, F, "mtf_view", F.mtf_view)
+        F.mtf_view = lambda s: {"1hour": 1, "4hour": 1, "aligned": 1, "label": "1h↑上昇 / 4h↑上昇", "order": {"1hour": 1, "4hour": 1}}
+        g = {"win": "A", "even": "B", "lose": "C"}[st]
+        F.evidence_of = lambda sym, m, side: {"pts": {"A": 88, "B": 60, "C": 20}[g], "g": g, "st": st, "why": ["○24時間で+90pips"]}
+        self.sent["line"].clear(); self.sent["mail"].clear(); self.reset_caches()
+        F.main()
+        has = lambda xs: any("USD_JPY 買い" in str(x) for x in xs)
+        return has(self.sent["line"]), has(self.sent["mail"])
+
+    def test_only_proven_entries_reach_line(self):
+        self.assertEqual(self._entry_run("win"), (True, True))
+        t = next(x for x in self.sent["line"] if "USD_JPY 買い" in x)
+        self.assertIn("🟢 根拠あり（88点/100点）", t); self.assertIn("100回なら 勝ち47・負け53", t); self.assertNotIn("スコア", t)
+
+    def test_even_goes_to_mail_and_lose_is_silent(self):
+        self.assertEqual(self._entry_run("even"), (False, True))
+        os.remove(F.STATUS_FILE)
+        if os.path.exists(F.SEEN_FILE):
+            os.remove(F.SEEN_FILE)
+        F._SEEN = None
+        self.assertEqual(self._entry_run("lose"), (False, False))
+        # 合図が続いたまま根拠が🟢に上がったら、そこで知らせる
+        self.assertEqual(self._entry_run("win"), (True, True), "🔴の後に🟢へ上がった合図を取りこぼしている")
+        self.assertEqual(self._entry_run("win"), (False, False), "同じ合図を繰り返し送っている")
+
+    def _hold(self, grade, confirmed, prev=None, label="🟡 利確検討", reason="ADX低下", level="watch"):
+        F._EVI_TAB = self.tab
+        self.addCleanup(setattr, F, "watch_confirmed", F.watch_confirmed)
+        F.watch_confirmed = lambda p, side: confirmed
+        adv = {"level": level, "label": label, "reason": reason}
+        p = {"id": "x", "symbol": "USD_JPY", "side": "long", "entry": 150.0, "entry_evi": {"g": grade} if grade else None}
+        F.decide_watch(adv, p, {}, "long", prev or {})
+        return adv
+
+    def test_hold_or_sell_is_always_decided(self):
+        self.assertEqual(self._hold("A", True)["label"], "🟢 保有", "根拠Aは🟡でも持つ")
+        a = self._hold("B", True); self.assertEqual((a["label"], a["level"], a["sell"]), ("💰 売却", "take", True))
+        self.assertEqual(self._hold("B", False)["label"], "🟢 保有", "足が確定する前に売却を出している")
+        self.assertEqual(self._hold(None, True)["label"], "💰 売却", "評価が分からない取引は全体の結論（売却）に従う")
+        # 一度出した売却は、表示が戻っても消えない
+        for lb, lv in (("🟢 ホールド", "hold"), ("🟡 様子見", "watch"), ("🟡 利確検討", "watch")):
+            self.assertEqual(self._hold("C", False, {"sell": True}, lb, "", lv)["label"], "💰 売却")
+        self.assertEqual(self._hold("B", True, label="🟡 様子見")["label"], "🟢 保有")
+        self.assertEqual(self._hold("B", True, reason="まもなく重要指標（雇用統計/約10分後）")["label"], "🟡 利確検討", "検証していない指標前は変えない")
+        self.assertEqual(self._hold("A", True, label="🛑 損切り推奨", level="cut")["label"], "🛑 損切り推奨")
+
+    def test_screen_uses_the_server_evidence(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node が無い")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        js = src[src.index("const EVI_MARK="):src.index("function confluence(pair,st,mode){")]
+        tab = {m: {k: v for k, v in t.items() if k != "model"} for m, t in self.tab.items()}
+        ev = {"pts": 88, "g": "A", "st": "win", "why": ["○x"]}; lo = {"pts": 12, "g": "C", "st": "lose", "why": []}
+        code = ("const escHtml=x=>x;let EVI_TAB=" + json.dumps(tab) + ",EVI_BY_SYM={U:{mtf:" + json.dumps({"buy": ev, "sell": lo}) + "}};" + js
+                + "const a=evidenceOf({symbol:'U',signal:'買い'},'mtf'),b=evidenceOf({symbol:'U',signal:'売り'},'mtf'),c=evidenceOf({symbol:'U'},'mtf');"
+                "console.log(JSON.stringify([a.mark,a.cls,a.pct,b.mark,b.cls,c.mark,c.cls,eviBox(a),evidenceOf({symbol:'X'},'mtf')]))")
+        r = json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(r[:7], ["🟢 根拠あり", "ok", 88, "🔴 見送り", "no", "⚪ 合図待ち", "no"])
+        self.assertIn("勝ち47・負け53", r[7]); self.assertIn("+8,000円", r[7]); self.assertIsNone(r[8])
+        self.assertIn("cf.evi?cf.evi.st==='win'", src, "画面側のLINE送信が🟢だけになっていない")
+
+    def test_watch_uses_the_confirmed_bar(self):
+        self.addCleanup(setattr, self.V, "bars", self.V.bars)
+        self.addCleanup(setattr, F, "score_pair", F.score_pair); self.addCleanup(setattr, F, "mtf_view", F.mtf_view)
+        F.mtf_view = lambda s: {"aligned": 0}
+        F.score_pair = lambda s, oh=None: {"rsi": 50, "adx": 30, "score": 0}
+        now = int(time.time() * 1000) // 900000 * 900000
+        bars = [(now - (100 - i) * 900000, (150.2, 150.0, 150.1)) for i in range(100)]
+        self.V.bars = lambda F_, s: ([t for t, _ in bars], [b for _, b in bars])
+        p = {"id": f"p{now - 3600000}", "symbol": "USD_JPY", "side": "long", "entry": 150.05}
+        self.assertTrue(F.watch_confirmed(p, "long"))
+        self.assertFalse(F.watch_confirmed(dict(p, entry=150.15), "long"), "含み損の足で売却を出している")
+        self.assertFalse(F.watch_confirmed(dict(p, id=f"p{now + 900000}"), "long"), "建てる前の足で判定している")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
