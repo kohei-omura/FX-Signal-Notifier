@@ -1,0 +1,46 @@
+name: mtf exit by evidence grade (pre-registered)
+
+# 上位足フォローの降り方を、根拠の評価(A/B/C)ごとに決める。決まりは engine/entry_study.py の「追加の事前登録」。前の検証の取引データをそのまま使う。
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: '取引データを作った backtest-entry の実行番号'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: es-mtf-*
+          path: parts
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/entry_study.py bygrade parts
+            git add data/backtest.json
+            git commit -m "auto: mtf exit by evidence grade (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            sleep 5
+          done
+          exit 1

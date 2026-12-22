@@ -27,6 +27,11 @@
      sell = 🟡が出たら売る / hold = 🟡を無視して今の決まりまで持つ（どちらも watch_study と同じ）
      brk  = 🟡は無視。4時間足の向きが外れるか、1時間足のEMA12/26の並びが逆転したら、その15分足の終値で降りる（ほかは hold と同じ）
      brk − sell の95%区間の下限 > 0 かつ 5期間のうち4つ以上でプラスなら brk を採用。だめなら sell（先に登録した結論）のまま
+
+【追加の事前登録 2026-12-22（上の結果を見た後・この組み合わせの結果を見る前）。点数の評価ごとの降り方】
+  上の結果: 全体では sell。でも mtf の A評価（24時間の値動きが建てる方向に強い）が合格したのは hold の降り方。
+  決まり: A評価の取引で hold − sell の95%区間の上限 < 0（売る方がはっきり良い）なら A も sell。そうでなければ A は hold
+     （合格した時の降り方を変えない）。B・C は全体の結論どおり sell。式と境目は上で決めた物をそのまま使う
 """
 import datetime, glob, json, os, sys
 
@@ -303,8 +308,42 @@ def merge(folder):
     print(json.dumps({"entry": bt["entry_study"], "exit": bt["mtf_exit_study"]}, ensure_ascii=False))
 
 
+def exit_by_grade(folder):
+    """mtf の評価(A/B/C)ごとに sell / hold / brk を比べる（5期間すべて）。"""
+    import numpy as np
+    import backtest as B, fx_signal as F
+    with open(B.OUT, encoding="utf-8") as f:
+        bt = json.load(f)
+    m = bt["entry_study"]["modes"]["mtf"]["model"]
+    R, E, per = [], [], []
+    for q, p in enumerate(PERIODS):
+        for fn in sorted(glob.glob(f"{folder}/es_mtf_{p}_*.npz")):
+            z = np.load(fn); ex = {int(e[0]): e for e in z["exits"]}
+            for r in z["rows"]:
+                if int(r[0]) in ex:
+                    R.append(r[2:]); E.append(ex[int(r[0])]); per.append(q)
+    X, E, per = np.asarray(R), np.asarray(E), np.asarray(per)
+    pred = np.full(len(X), m["intercept"])
+    for f, c in m["coef"].items():
+        pred += c * (np.clip(X[:, FEATS.index(f)], m["lo"][f], m["hi"][f]) - m["mu"][f]) / m["sd"][f]
+    out = {}
+    for g, k in (("A", pred >= m["cut_a"]), ("B", (pred < m["cut_a"]) & (pred >= m["cut_b"])), ("C", pred < m["cut_b"])):
+        t = weeks(E[k][:, 0]); o = {n: mean_ci(E[k][:, j], t) for j, n in enumerate(("sell", "hold", "brk"), 1)}
+        for n in o:
+            o[n]["check"] = mean_ci(E[k & (per >= 3)][:, ("sell", "hold", "brk").index(n) + 1], weeks(E[k & (per >= 3)][:, 0]))
+        o["hold_sell"] = mean_ci(E[k][:, 2] - E[k][:, 1], t)
+        o["hold_sell"]["by_period"] = [round(float((E[k & (per == q)][:, 2] - E[k & (per == q)][:, 1]).mean()), 4) for q in range(5)]
+        out[g] = o
+    out["rule"] = {"A": "sell" if out["A"]["hold_sell"]["ci_hi"] < 0 else "hold", "B": "sell", "C": "sell"}
+    bt["mtf_exit_study"]["by_grade"] = out
+    F.write_json(B.OUT, bt)
+    print(json.dumps(out, ensure_ascii=False))
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "merge":
+    if len(sys.argv) > 2 and sys.argv[1] == "bygrade":
+        exit_by_grade(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == "merge":
         merge(sys.argv[2])
     else:
         import numpy as np
