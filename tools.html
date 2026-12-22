@@ -153,7 +153,7 @@ svg.eq{border-radius:13px;background:linear-gradient(180deg,#0d121b,#0a0e15);bor
 </style>
 <link rel="apple-touch-icon" href="./assets/icon-180.png?v=2">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png?v=2">
-<link rel="stylesheet" href="theme.css?v=4">
+<link rel="stylesheet" href="theme.css?v=5">
 <script src="fxbg.js?v=3" defer></script>
 </head>
 <body><div class="wrap">
@@ -289,8 +289,9 @@ function notifyKey(){ try{ return String((JSON.parse(localStorage.getItem("fxnav
   <table id="byhour"><thead><tr><th>時間</th><th>回数</th><th>勝率</th><th>純損益</th></tr></thead><tbody></tbody></table>
   <div class="sec" style="font-size:12px;margin:14px 2px 6px">セッション別</div>
   <table id="bysession"><thead><tr><th>市場</th><th>回数</th><th>勝率</th><th>純損益</th></tr></thead><tbody></tbody></table>
-  <div class="sec" style="font-size:12px;margin:14px 2px 6px">スコア帯別（エントリー時の総合スコア）</div>
-  <table id="byscore"><thead><tr><th>スコア帯</th><th>回数</th><th>勝率</th><th>純損益</th></tr></thead><tbody></tbody></table>
+  <div class="sec" style="font-size:12px;margin:14px 2px 6px">根拠の判定別（エントリー時の点数）</div>
+  <div class="note" style="margin:0 2px 6px">2026-12-22 から、点数を23年の検証で合格した指標だけに作り直しました。以前の総合スコアは、高いほど儲かる関係が無かったため集計をやめました。</div>
+  <table id="byscore"><thead><tr><th>判定</th><th>回数</th><th>勝率</th><th>純損益</th></tr></thead><tbody></tbody></table>
   <div class="sec" style="font-size:12px;margin:14px 2px 6px">🧠 学習中の補正（ダッシュボードへ反映）</div>
   <table id="edgeprof"><thead><tr><th>区分</th><th>回数</th><th>勝率（95%信頼区間）</th><th>補正</th><th>あと</th></tr></thead><tbody></tbody></table>
   <div id="edgestat" class="note"></div>

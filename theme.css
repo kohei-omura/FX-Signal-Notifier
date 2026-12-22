@@ -190,3 +190,24 @@ body::after{content:"";position:fixed;z-index:39;left:0;right:0;bottom:0;height:
 /* 縁の細い線は、細かい画面では本当の1ドットに近づける */
 @media (min-resolution:2dppx){header::after,.sub::after,.fxhero::after{transform:scaleY(.6)}}
 @media (prefers-reduced-motion:reduce){.card::after{display:block}}
+
+/* ══════════ エントリーの根拠（2026-12-22）：点数と「100回やると」 ══════════ */
+.evi{--e:var(--mut);margin-top:10px;padding:12px 14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--e) 45%,transparent);
+  background:linear-gradient(100deg,color-mix(in srgb,var(--e) 15%,transparent),color-mix(in srgb,var(--e) 4%,transparent));font-variant-numeric:tabular-nums}
+.evi.ok{--e:var(--up)}.evi.hold{--e:#ffc04d}.evi.no{--e:var(--down)}
+.ev-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ev-top>b{font-size:16px;color:var(--ink)}
+.ev-pts{font-family:var(--mono,'IBM Plex Mono',monospace);font-size:26px;font-weight:600;line-height:1;color:var(--e)}
+.ev-pts small{font-size:11.5px;color:var(--mut);margin-left:3px;font-weight:400}
+.ev-two{font-size:12.5px;color:var(--mut)}.ev-two b{color:var(--ink);margin-right:2px}
+.ev-bar{position:relative;height:7px;margin:10px 0 11px;border-radius:4px;background:rgba(255,255,255,.08)}
+.ev-bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--e) 45%,transparent),var(--e));box-shadow:0 0 12px color-mix(in srgb,var(--e) 55%,transparent)}
+.ev-bar s{position:absolute;top:-2px;bottom:-2px;width:1.5px;background:rgba(232,242,255,.45)}
+.ev-100{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;font-size:14px}
+.ev-100 span{flex:0 0 100%;font-size:12px;color:var(--mut)}
+.ev-100 b{font-size:15.5px}
+.evi .ev-100:first-of-type{margin-top:0}
+.ev-note{margin-top:4px;font-size:11.5px;line-height:1.6;color:var(--mut)}.ev-note b{color:var(--e);font-weight:600}
+.ev-why{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.ev-why span{font-size:11.5px;padding:3px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.12);color:var(--mut)}
+.ev-why span.g{color:var(--up);border-color:rgba(78,224,162,.35)}.ev-why span.x{color:var(--down);border-color:rgba(255,123,140,.3)}

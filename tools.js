@@ -396,6 +396,7 @@ async function appSync(){
            モード別くらべが当時の画面モードで数えてしまう。 */
         mode:(p.mode||p.entry_mode||''), modeSrc:(p.mode?'position':(p.entry_mode?'operating':'')),
         score:(p.entry_score!=null?p.entry_score:''), smark:(p.entry_mark||''),
+        evi:(p.entry_evi||null),
         got:(p.entry_got!=null?p.entry_got:''), signal:(p.entry_signal||''),
         rsi:(p.entry_rsi!=null?p.entry_rsi:''), tech:(p.entry_tech!=null?p.entry_tech:''),
         fund:(p.entry_fund!=null?p.entry_fund:''),
@@ -1022,6 +1023,7 @@ function entryLogAttach(){
     if(x.tp_pips==null&&e.tp_pips!=null) x.tp_pips=e.tp_pips;
     if(x.sl_pips==null&&e.sl_pips!=null) x.sl_pips=e.sl_pips;
     if(x.rawScore==null&&e.score!=null) x.rawScore=e.score;     // -1〜+1 の総合スコア
+    if(!x.evi&&e.evi) x.evi=e.evi;                             // 建てた時の根拠 {pts,g,st}
     if(!x.strength&&e.strength) x.strength=e.strength;          // 強／標準／弱
     if(!x.mtf&&e.mtf_vs_entry) x.mtf=e.mtf_vs_entry;            // 順張り／逆行／レンジ
     if(x.adx==null&&e.adx!=null) x.adx=e.adx;
@@ -2128,24 +2130,25 @@ function _markBar(wr,be){
     '<span style="display:block;height:100%;width:'+w.toFixed(1)+'%;border-radius:5px;background:'+(ok?'var(--up)':'var(--down)')+';opacity:.85"></span>'+
     line+'</div>';
 }
+var EVI_NAME={win:'🟢 根拠あり',even:'🟡 五分五分',lose:'🔴 見送り'};
 function renderEdgeTables(t){
   var byh={}, bys={}, bysc={};
   t.forEach(function(x){
     var od=_tOpen(x); var h=_tHour(od);
     if(h!=null){ var hk=(h<10?'0':'')+h+'時台'; (byh[hk]=byh[hk]||[]).push(x);
       var sk=_tSess(h); if(sk)(bys[sk]=bys[sk]||[]).push(x); }
-    var sb=_scoreBand(x.score); if(sb)(bysc[sb]=bysc[sb]||[]).push(x);
+    var sb=x.evi&&EVI_NAME[x.evi.st]; if(sb)(bysc[sb]=bysc[sb]||[]).push(x);
   });
   var sorted={}; Object.keys(byh).sort().forEach(function(k){sorted[k]=byh[k];});
   var e1=document.querySelector('#byhour tbody'); if(e1) e1.innerHTML=_grpRows(sorted);
   var ordS={'東京':1,'ロンドン':2,'ニューヨーク':3,'オセアニア':4}, ss={};
   Object.keys(bys).sort(function(a,b){return (ordS[a]||9)-(ordS[b]||9);}).forEach(function(k){ss[k]=bys[k];});
   var e2=document.querySelector('#bysession tbody'); if(e2) e2.innerHTML=_grpRows(ss);
-  var ordB={'80%以上':1,'65-79%':2,'50-64%':3,'35-49%':4,'35%未満':5}, sb2={};
+  var ordB={'🟢 根拠あり':1,'🟡 五分五分':2,'🔴 見送り':3}, sb2={};
   Object.keys(bysc).sort(function(a,b){return (ordB[a]||9)-(ordB[b]||9);}).forEach(function(k){sb2[k]=bysc[k];});
   var e3=document.querySelector('#byscore tbody');
   if(e3) e3.innerHTML=Object.keys(bysc).length?_grpRows(sb2)
-    :'<tr><td colspan=4 style="text-align:center;color:#566">エントリー時のスコアは、ナビゲーターで建てた取引に記録されます（今後の取引から集計）</td></tr>';
+    :'<tr><td colspan=4 style="text-align:center;color:#566">新しい点数は、2026-12-22以降にナビで登録した取引から集計します</td></tr>';
 }
 // 共通UX-2: 今日の1行サマリー
 function renderTodaySummary(){var el=document.getElementById('todaybar');if(!el)return;

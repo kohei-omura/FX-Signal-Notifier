@@ -557,7 +557,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 .h5box.h5-good{border-color:rgba(78,224,162,.45);background:rgba(78,224,162,.06)}
 .h5box.h5-good .h5v{color:var(--up);border-color:rgba(78,224,162,.55)}
 </style>
-<link rel="stylesheet" href="theme.css?v=4">
+<link rel="stylesheet" href="theme.css?v=5">
 <script src="fxbg.js?v=3" defer></script>
 </head>
 <body>
@@ -1021,7 +1021,9 @@ async function addPos(){if(POS_BUSY){toast('保存中です。少し待ってく
     const _st=(typeof STATS!=='undefined'&&STATS)?STATS[((S.mode||'swing')+sym)]:null;
     const _cf=(_lp&&typeof confluence==='function')?confluence(_lp,_st):null;
     pos.entry_mode=S.mode||'';
-    if(_cf){ pos.entry_score=_cf.pct; pos.entry_mark=_cf.mark; pos.entry_got=_cf.got; }
+    if(_cf){ pos.entry_score=_cf.pct; pos.entry_mark=_cf.mark; pos.entry_got=_cf.got;
+      const _ev=_cf.evi&&((EVI_BY_SYM[sym]||{})[pos.entry_mode]||{})[side==='long'?'buy':'sell'];
+      if(_ev){ pos.entry_evi={pts:_ev.pts,g:_ev.g,st:_ev.st}; pos.entry_score=_ev.pts; pos.entry_mark=EVI_MARK[_ev.st]; pos.entry_got=null; } }
     if(_lp){ pos.entry_signal=_lp.signal||''; pos.entry_bias=_lp.bias||''; pos.entry_rsi=_lp.rsi; pos.entry_tech=_lp.tech; pos.entry_fund=_lp.fund; }
     if(typeof zoneNow==='function'){ const _z=zoneNow(); pos.entry_zone=(_z&&(_z.name||_z.zone))?String(_z.name||_z.zone):(typeof _z==='object'?'':String(_z||'')); }
   }catch(e){}
@@ -1142,7 +1144,7 @@ function computeOpen(){
   const[tp,sl]=tpsl(p);const sv=srv[p.id]||{};
   return{id:p.id,symbol:p.symbol,side,entry,lot,current:cur,pips:pp,yen:yy,
     mode:p.mode||p.entry_mode||null, entry_mode:p.entry_mode||null,
-    adv_level:sv.adv_level||null, adv_label:sv.adv_label||null, adv_reason:sv.adv_reason||null,
+    adv_level:sv.adv_level||null, adv_label:sv.adv_label||null, adv_reason:sv.adv_reason||null, evi:sv.evi||null, sell:!!sv.sell,
     tp_price:tp!=null?+tp.toFixed(3):null,sl_price:sl!=null?+sl.toFixed(3):null};});}
 function posMode(p){return (p&&(p.mode||p.entry_mode))||(S&&S.mode)||'scalp';}
 
@@ -1258,6 +1260,7 @@ function markEvidence(j){
 }
 function renderMarkEvidence(){
   var el=document.getElementById('markevid'); if(!el) return;
+  if(typeof EVI_TAB!=='undefined'&&EVI_TAB){ el.innerHTML=''; return; }        // 新しい根拠に置き換えた後は、古いマークの注意は要らない
   var m=(S&&S.mode)||'', e=MARK_EVID[m];
   var ok=e&&e['🟢 エントリーOK'], no=e&&e['🔴 見送り'];
   if(!ok||!no){ el.innerHTML=''; return; }
@@ -1753,6 +1756,12 @@ function posAdvice(p){
       ?`根拠が弱まった（${basis}）`:(rsiAgainst?'RSI過熱':'ADX低下');}
   else if(aligned>=ADV_SUPP){level='hold';label='🟢 ホールド';reason=`入った根拠が続いている（${basis}）`;}
   else{level='watch';label='🟡 様子見';reason='明確なサインなし'}
+  // 上位足フォローは、迷わないように保有か売却のどちらかで出す（サーバーの decide_watch と同じ。売却を決めるのは確定した15分足を見るサーバーだけ）
+  if(pm==='mtf'&&typeof EVI_TAB!=='undefined'&&EVI_TAB&&level!=='cut'&&level!=='take'&&!_slBySpread){
+    if(p.sell){level='take';label='💰 売却';reason=p.adv_level==='take'&&p.adv_reason?p.adv_reason:'根拠が弱まりました。23年の検証では、ここで売る方が持ち続けるより損が少なく済みました';}
+    else if(level==='watch'){reason=label.includes('利確検討')?(p.evi==='A'?'根拠が強い取引（80点以上）は、一息ついても持つ方が23年の成績が良いです。OCOのまま持ってください（'+reason+'）'
+      :'売却の合図はまだです（15分足の確定で判定）。'+reason):'売却の合図はまだです。OCOのまま持ってください';level='hold';label='🟢 保有';}
+  }
   return {level,label,reason,cls:(level==='cut'?'down':(level==='take'||level==='hold')?'up':''),
     pm:pm,cross:cross};
 }
@@ -1884,6 +1893,8 @@ setInterval(function(){ try{ fwdCloseLoad(); }catch(e){} }, 5*60*1000);
 // ===== 上位足(MTF)と時間帯フィルタ（TDZ回避のため使用箇所より前で宣言）=====
 // 上位足(MTF)の退避先。fx_signal.py が status.json に書いた {label,aligned} を銘柄別に保持する。
 const MTF_BY_SYM={};
+// エントリーの根拠（fx_signal.py が evidence.py で計算し status.json に書く。画面では計算し直さない）
+const EVI_BY_SYM={};let EVI_TAB=null;
 // LINEライブ通知の条件（LINE月間上限の節約）
 const LIVE_NOTIFY_MIN_PCT=50;      // 総合判定がこの%以上
 const LIVE_NOTIFY_NEED_MTF=true;   // かつ上位足(1h/4h)がシグナル方向と一致していること
@@ -2067,7 +2078,26 @@ function edgeAdjust(sym){
   var adj=Math.max(-cap,Math.min(cap,top.adj));
   return {adj:adj, why:[top.label+(adj>0?'+':'')+adj], src:top};
 }
-function confluence(pair,st,mode){const _m=mode||(S&&S.mode)||'swing';const W=confW(_m);let got=0;let total=0;for(const k in W)total+=W[k];const det=[];
+/* エントリーの根拠。23年（15年で選び、残り8年で答え合わせ）で合格した指標だけの点数。
+   点数=過去の同じモードの合図の中で上から何番目か（80点以上=A、50〜79=B、50未満=C）。
+   判定=答え合わせの8年の実績。🟢=95%区間がぜんぶプラス / 🟡=0をまたぐ / 🔴=ぜんぶマイナス。
+   以前の「総合判定」（配点の足し算）は、実際の258件でも1年検証でも、高いほど儲かる関係が無かったので使わない。 */
+const EVI_MARK={win:'🟢 根拠あり',even:'🟡 五分五分',lose:'🔴 見送り'},EVI_CLS={win:'ok',even:'hold',lose:'no'};
+function evidenceOf(pair,m){const t=EVI_TAB&&EVI_TAB[m],e=(EVI_BY_SYM[pair.symbol]||{})[m];if(!t||!e||!e.buy||!e.sell)return null;
+  const has=!!pair.signal,v=has?(pair.signal==='買い'?e.buy:e.sell):((e.buy.pts||0)>=(e.sell.pts||0)?e.buy:e.sell);
+  const s=v.g&&t.g?t.g[v.g]:t.all,pct=v.pts!=null?v.pts:50;
+  return{evi:v,stat:s,both:e,has,mark:has?EVI_MARK[v.st]:'⚪ 合図待ち',cls:has?EVI_CLS[v.st]:'no',pct:has?pct:Math.min(pct,39),rawPct:pct,
+    got:Math.round((has?pct:0)*12)/100,total:12,det:v.why||[],edge:0,edgeWhy:[],edgeSrc:null};}
+function eviYen(s){const y=Math.round(s.avg_r*1000)*100;return(y>=0?'+':'−')+Math.abs(y).toLocaleString()+'円';}   // 1回の損切り1,000円で100回
+function eviBox(c){const v=c.evi,s=c.stat,f=x=>x.pts!=null?x.pts+'点':'点数なし',ic=x=>EVI_MARK[x.st].split(' ')[0];
+  if(!c.has)return`<div class="evi wait"><div class="ev-top"><b>⚪ 合図待ち</b><span class="ev-two">買うなら <b>${f(c.both.buy)}</b>${ic(c.both.buy)}　売るなら <b>${f(c.both.sell)}</b>${ic(c.both.sell)}</span></div></div>`;
+  const w=Math.round(s.winrate);
+  return`<div class="evi ${c.cls}"><div class="ev-top"><b>${c.mark}</b>${v.pts!=null?`<span class="ev-pts">${v.pts}<small>/100点</small></span>`:`<span class="ev-two">${v.st==='lose'?'どの場面でも負け越すモード':'点数で見分けられないモード'}</span>`}</div>`
+    +(v.pts!=null?`<div class="ev-bar"><i style="width:${v.pts}%"></i><s style="left:50%"></s><s style="left:80%"></s></div>`:'')
+    +`<div class="ev-100"><span>同じ場面で100回やると</span><b>勝ち${w}・負け${100-w}</b><b class="${v.st==='win'?'up':v.st==='lose'?'down':''}">${eviYen(s)}</b></div>`
+    +`<div class="ev-note">1回の損切り1,000円の場合（勝ちは平均+${Math.round(s.avg_win*1000).toLocaleString()}円・負けは平均−${Math.round(-s.avg_loss*1000).toLocaleString()}円）。過去8年の${s.n.toLocaleString()}回${v.st==='even'?'・<b>誤差の範囲＝勝てるとは言えません</b>':v.st==='lose'?'・<b>負けが確定している場面です</b>':'・<b>誤差を引いてもプラス</b>'}</div>`
+    +((v.why||[]).length?`<div class="ev-why">${v.why.map(x=>`<span class="${x[0]==='○'?'g':'x'}">${escHtml(x)}</span>`).join('')}</div>`:'')+'</div>';}
+function confluence(pair,st,mode){const _m=mode||(S&&S.mode)||'swing';const _e0=evidenceOf(pair,_m);if(_e0)return _e0;const W=confW(_m);let got=0;let total=0;for(const k in W)total+=W[k];const det=[];
   const add=(w,ok,lab)=>{if(ok===true){got+=w;det.push(lab+'✓');}else if(typeof ok==='number'&&ok>0){got+=w*ok;det.push(lab+(ok>=1?'✓':'△'));}else if(ok===false||ok===0){det.push(lab+'✗');}else{det.push(lab+'—');}};
   add(W.longEnv,longEnvAlign(pair),'長期');
   // ★モードは _m（mtf は swing の配点を借りるが、ADXの実測は mtf 自身のものを使う）
@@ -2330,7 +2360,7 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   const meterExp=conf.det.join(' ');
   // 学習補正がかかっている時は「素点 → 学習後」を併記し、根拠（バケット名・n・勝率・95%CI）を展開表示
   const _eg=conf.edge?`<div class="mdet" style="color:#38d6f5">素点 ${conf.rawPct}% → 学習後 ${conf.pct}%（${conf.edgeWhy.join('・')}）${conf.edgeSrc?`<br><span style="color:#8893a4">根拠: ${conf.edgeSrc.label} n=${conf.edgeSrc.n} 勝率${conf.edgeSrc.wr}% (95%CI ${conf.edgeSrc.lo}〜${conf.edgeSrc.hi}%)</span>`:''}</div>`:'';
-  const meter=`<div class="meter ${conf.cls}" onclick="this.classList.toggle('open')"><b>🎯 ${conf.mark}</b><span class="mscore">${conf.got}/${conf.total}</span><div class="mdet">${conf.pct}%：${meterExp}</div>${_eg}</div>`;
+  const meter=conf.evi?eviBox(conf):`<div class="meter ${conf.cls}" onclick="this.classList.toggle('open')"><b>🎯 ${conf.mark}</b><span class="mscore">${conf.got}/${conf.total}</span><div class="mdet">${conf.pct}%：${meterExp}</div>${_eg}</div>`;
   // 統計: コア一致数別TP勝率
   let coreStatBox='';
   if(st&&st.core){const cc=st.core,seg=k=>cc[k]?`${k}/2:<b>${cc[k].wr}%</b>(${cc[k].n})`:`${k}/2:—`;
@@ -2401,11 +2431,12 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
     <div class="row" style="margin-top:8px"><span class="price">${fmt(p.bid)}</span>${_qa}</div>
     ${gotobiNow()&&p.symbol==='USD_JPY'?`<div class="gbline">🗓 今日は五十日：<b>8:00に買い ${S.gotobi.units?Number(S.gotobi.units).toLocaleString()+'通貨':''}</b> → 9:55に決済。「＋追加」で<b>ATRで自動</b>を選べば、五十日のTP/SLで登録されます</div>`:''}
     <div class="chips"><span class="chip tp" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 TP':'TP目安'} <b>+${fmt(gotobiNow()&&p.symbol==='USD_JPY'&&S.gotobi.tp?S.gotobi.tp:p.tp_pips)}p</b></span><span class="chip sl" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 SL':'SL目安'} <b>-${fmt(gotobiNow()&&p.symbol==='USD_JPY'?(S.gotobi.stop||30):p.sl_pips)}p</b></span>${_costR!=null?`<span class="chip" title="この1往復で必ず払うスプレッド。1リスクに占める割合も併記">コスト <b>${_costYen!=null?Math.round(_costYen).toLocaleString()+'円':''}</b>${_costYen!=null?` <span style="opacity:.7">(${Math.round(_costR*100)}%)</span>`:`${Math.round(_costR*100)}%`}</span>`:''}</div>${_costBadge}
-    ${hist5Box(p.symbol)}
+    ${conf.evi?'':hist5Box(p.symbol)}
     <div class="reasons" style="opacity:.75;font-size:11px">📌 TP/SLは<b>変動する目安</b>（ATR連動・更新のたび再計算）。実際に発注する価格は登録後の保有カード「発注レベル」を見てください</div>
     ${lotBox}
     <button class="dettog" onclick="toggleDetail('${p.symbol}',this)">${_open?'▲ 詳細を閉じる':'▼ 詳細'}</button>
     <div class="pdetail">
+    ${conf.evi?hist5Box(p.symbol):''}
     <div class="row" style="margin-top:8px"><span class="pnl ${scC}" style="font-size:19px">${scT}</span></div>
     <div class="rsiwrap"><div class="rsibar"><span class="zoneL"></span><span class="zoneR"></span><i style="left:calc(${rsi}% - 1px)"></i></div></div>
     <div class="sparkwrap" style="position:relative">${spark(p.closes||[],p.ema_f_series||[],p.ema_s_series||[])}${sparkSignal(p)}</div>
@@ -2812,7 +2843,7 @@ function renderSubSignals(){
     rows.push({mode:p[1], sym:p[2], v:v});
   });
   if(!rows.length){ el.innerHTML=''; return; }
-  var rank={'🟢 エントリーOK':0,'🟡 保留・検討':1,'🔴 見送り':2};
+  var rank={'🟢 エントリーOK':0,'🟢 根拠あり':0,'🟡 保留・検討':1,'🟡 五分五分':1,'🔴 見送り':2};
   rows.sort(function(a,b){ return (rank[a.v.mark]==null?3:rank[a.v.mark])-(rank[b.v.mark]==null?3:rank[b.v.mark]); });
   var hhmm=function(t){ return new Date(t).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false}).slice(0,5); };
   el.innerHTML='<div class="card" style="margin-bottom:10px">'
@@ -2822,7 +2853,7 @@ function renderSubSignals(){
       var v=r.v, side=v.side==='買い'?'<span style="color:var(--up)">買</span>':'<span style="color:var(--down)">売</span>';
       return '<div class="reasons" style="font-size:12.5px;line-height:1.9;opacity:1">'
         +'<b>'+(MODE_LABEL[r.mode]||r.mode)+'</b> '+r.sym.replace('_','/')+' '+side
-        +(v.mark?' <b>'+v.mark+'</b>'+(v.pct!=null?'('+v.pct+'%)':''):'')
+        +(v.mark?' <b>'+v.mark+'</b>'+(v.pct!=null&&!EVI_TAB?'('+v.pct+'%)':''):'')
         +' ／ '+v.ref+' → TP '+v.tp+' / SL '+v.sl
         +' <span style="opacity:.6">'+hhmm(v.since)+'から継続・'+hhmm(v.ts)+'確認</span>'
         +'</div>';
@@ -4030,17 +4061,18 @@ async function liveSignals(){
           const _mtfTxt=mtfShort(pair);
           // ★ライブ通知は「厳選版」。判断に直結する項目だけに絞る（詳細は画面・メールで確認）
           const txt2=`⚡ライブ ${sym} ${sg}（${MODE_LABEL[MODE0]||MODE0}）\n`
-            +`🎯総合判定 ${cf.mark}（${cf.pct}% ${cf.got}/${cf.total}）\n`
+            +(cf.evi?`🎯${cf.mark}（${cf.evi.pts}点/100点）\n📚同じ評価の過去8年: 100回なら 勝ち${Math.round(cf.stat.winrate)}・負け${100-Math.round(cf.stat.winrate)}、損切り1,000円で合計${eviYen(cf.stat)}\n`
+              :`🎯総合判定 ${cf.mark}（${cf.pct}% ${cf.got}/${cf.total}）\n`)
             +(_mtfTxt?`🔭上位足 ${_mtfTxt}\n`:'')
             +`▶${pair.entry_ref} / ${arrow} ${pair.entry_limit} / ${pair.valid_until}まで\n`
             +`TP+${sc.tp_pips}p / SL-${sc.sl_pips}p`
             +(pair.entry_ref!=null?`\n📍${pair.entry_ref}で建てた場合 → TP ${r3(sig==='買い'?pair.entry_ref+sc.tp_pips*PS_:pair.entry_ref-sc.tp_pips*PS_)} / SL ${r3(sig==='買い'?pair.entry_ref-sc.sl_pips*PS_:pair.entry_ref+sc.sl_pips*PS_)}`:'')
-            +(st?` / TP勝率${st.winRate}%`:'');
+            +(st&&!cf.evi?` / TP勝率${st.winRate}%`:'');
           const _lossStop=lossStopOn()&&modeStreak(MODE0)>=4; // 機能4: 連敗時は新規通知停止
           // ★LINE送信条件: 総合判定がLIVE_NOTIFY_MIN_PCT%以上 かつ 上位足が一致（MTF情報が無い時は通す）
           const _agree=mtfAgree(pair);
           const _mtfOK=(!LIVE_NOTIFY_NEED_MTF)||(_agree===null)||(_agree===true);
-          const _scoreOK=cf.pct>=LIVE_NOTIFY_MIN_PCT;
+          const _scoreOK=cf.evi?cf.evi.st==='win':cf.pct>=LIVE_NOTIFY_MIN_PCT;   // 根拠がある時は🟢だけLINEへ（サーバーと同じ）
           const _modeBlock=liveNotifyBlock(MODE0);
           if(_modeBlock){
             // 運用していないモードの合図をLINEへ流さない。気づけるよう画面には出す。
@@ -4211,7 +4243,8 @@ async function load(){
   else{ console.warn('status.json取得失敗',sr.status); try{toast('⚠️ 最新データを取得できませんでした（'+sr.status+'）');}catch(e){} }
   // 上位足(MTF)はサーバー(fx_signal.py)が status.json に書き込む。
   // ライブ計算でpairを作り直しても失われないよう、銘柄別に退避しておく。
-  if(S&&S.pairs){S.pairs.forEach(p=>{if(p&&p.mtf)MTF_BY_SYM[p.symbol]=p.mtf;});}
+  if(S&&S.pairs){S.pairs.forEach(p=>{if(p&&p.mtf)MTF_BY_SYM[p.symbol]=p.mtf;if(p&&p.evi)EVI_BY_SYM[p.symbol]=p.evi;});}
+  if(S)EVI_TAB=S.evi_tab||null;
   // サーバー統計もこの時点で取り込む（この後ライブ計算のpairで上書きされて消えるため）
   try{adoptServerStats();}catch(e){}
   // ライブ計算済みの銘柄カードは古いstatus.jsonで上書きしない（値のチカチカ防止）
