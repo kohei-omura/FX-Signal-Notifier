@@ -9159,5 +9159,51 @@ class EvidenceTest(RunTestCase):
         self.assertFalse(F.watch_confirmed(dict(p, entry=150.15), "long"), "含み損の足で売却を出している")
         self.assertFalse(F.watch_confirmed(dict(p, id=f"p{now + 900000}"), "long"), "建てる前の足で判定している")
 
+
+class SwingStudyTest(RunTestCase):
+    """スイングの指標探し・2回目（2026-12-22 事前登録）。"""
+
+    def setUp(self):
+        super().setUp()
+        import swing_study as W
+        self.W = W
+        F.MODE = "swing"; F.P = F.PARAMS["swing"]
+
+    def test_features_do_not_see_the_future(self):
+        r = random.Random(4); n = 1700; H = 3600000; t0 = 1700000000000 // H * H
+        ts = [t0 + k * H for k in range(n)]
+
+        def walk(p):
+            c = []
+            for _ in range(n):
+                p += r.gauss(0, 0.1); c.append(p)
+            return c
+        c = walk(150.0); oh = [(x + 0.05, x - 0.05, x) for x in c]; o = [walk(v) for v in (170.0, 200.0, 100.0)]
+        S = lambda oh, c: {"ef": F.ema_series(c, 12), "es": F.ema_series(c, 26), "atr": F.atr_series(oh, 14), "adx": F.adx_series(oh, 14), "bb": F.bb_series(c, 20, 2.0)}
+        O = lambda k: [(ts[:k], x[:k], F.ema_series(x[:k], 12), F.ema_series(x[:k], 26)) for x in o]
+        for i in (1500, 1555, 1601):
+            for d in (1, -1):
+                a = self.W.features(F, O(n), "USD_JPY", ts, oh, c, i, d, S(oh, c))
+                b = self.W.features(F, O(i + 1), "USD_JPY", ts[:i + 1], oh[:i + 1], c[:i + 1], i, d, S(oh[:i + 1], c[:i + 1]))
+                self.assertEqual(len(a), len(self.W.FEATS)); self.assertEqual(a, b)
+        self.assertEqual(set(self.W.LABEL), set(self.W.FEATS))
+
+    def test_judge(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy が無い")
+        k = len(self.W.FEATS); used = 0
+        for seed in range(6):
+            r = np.random.default_rng(seed); n = 8000; X = r.normal(size=(n, k)); P = np.arange(n) * 3 // n; h = np.arange(n) * 2 // n
+            t = np.sort(r.integers(0, 15 * 365 * 86400000, n))
+            X2 = r.normal(size=(n, k))                    # 300回の試行では2回（0.7%）だけ合格した
+            used += self.W.judge((t, r.normal(size=n), X), P, (t, r.normal(size=n), X2), h)["use"] is not None
+        self.assertLessEqual(used, 1, "ただの乱数で合格しすぎている")
+        w = r.normal(size=k) * 0.05                                  # 1つずつは弱いが、合わせると効く
+        Y = lambda X: X @ w + r.normal(size=n)
+        X2 = r.normal(size=(n, k)); g = self.W.judge((t, Y(X), X), P, (t, Y(X2), X2), h)
+        self.assertTrue(g["ridge"]["winning"]); self.assertIsNotNone(g["use"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

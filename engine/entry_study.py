@@ -201,7 +201,7 @@ def holm(ps):
     return out
 
 
-def fit_mode(D, parts, C, half, ml=True):
+def fit_mode(D, parts, C, half, ml=True, feats=FEATS):
     """D=(t,y,X), parts=Dの5年の番号, C, half=Cの前半/後半の番号 → 結果。"""
     import numpy as np
     t, y, X = D; g = weeks(t)
@@ -211,7 +211,7 @@ def fit_mode(D, parts, C, half, ml=True):
     Z = lambda x: (np.clip(x, lo, hi) - mu) / sd
     zd, one = Z(X), np.ones((len(y), 1))
     single, ps = {}, {}
-    for j, f in enumerate(FEATS):
+    for j, f in enumerate(feats):
         if zd[:, j].std() < 1e-6:
             single[f] = {"slope": 0.0, "p": 1.0, "same_sign": False}; ps[f] = 1.0; continue
         b, s = ols(np.hstack([one, zd[:, [j]]]), y, g)
@@ -220,14 +220,14 @@ def fit_mode(D, parts, C, half, ml=True):
         single[f] = {"slope": round(float(b[1]), 4), "p": ps[f], "by5y": [round(float(v), 4) for v in sub],
                      "same_sign": bool(all(v * b[1] > 0 for v in sub))}
     adj = holm(ps)
-    for f in FEATS:
+    for f in feats:
         single[f]["p_holm"] = round(adj[f], 5); single[f]["p"] = round(single[f]["p"], 6)
-    keep = [j for j, f in enumerate(FEATS) if adj[f] < 0.05 and single[f]["same_sign"]]
+    keep = [j for j, f in enumerate(feats) if adj[f] < 0.05 and single[f]["same_sign"]]
     tc, yc, Xc = C; gc = weeks(tc); zc = Z(Xc)
     res = {"n_select": int(len(y)), "n_check": int(len(yc)), "all_select": mean_ci(y, g), "all_check": mean_ci(yc, gc), "single": single,
-           "chosen": [FEATS[j] for j in keep]}
+           "chosen": [feats[j] for j in keep]}
     for f in res["chosen"]:                                       # 選んだ指標が答え合わせの期間でも同じ向きか（参考）
-        j = FEATS.index(f); b, s = ols(np.hstack([np.ones((len(yc), 1)), zc[:, [j]]]), yc, gc)
+        j = feats.index(f); b, s = ols(np.hstack([np.ones((len(yc), 1)), zc[:, [j]]]), yc, gc)
         single[f]["check_slope"] = round(float(b[1]), 4); single[f]["check_p"] = round(pval(b[1] / s[1] * (1 if single[f]["slope"] > 0 else -1)), 5)
     if keep:
         b, _ = ols(np.hstack([one, zd[:, keep]]), y, g)
@@ -236,9 +236,9 @@ def fit_mode(D, parts, C, half, ml=True):
         k, s = ols(np.stack([np.ones(len(pc)), pc - pc.mean()], 1), yc, gc)
         hs = [float(ols(np.stack([np.ones(int((half == h).sum())), pc[half == h]], 1), yc[half == h], gc[half == h])[0][1]) for h in (0, 1)]
         grp = {"A": pc >= qa, "B": (pc < qa) & (pc >= qb), "C": pc < qb}
-        res["model"] = {"intercept": float(b[0]), "coef": {FEATS[j]: float(v) for j, v in zip(keep, b[1:])},
-                        "lo": {FEATS[j]: float(lo[j]) for j in keep}, "hi": {FEATS[j]: float(hi[j]) for j in keep},
-                        "mu": {FEATS[j]: float(mu[j]) for j in keep}, "sd": {FEATS[j]: float(sd[j]) for j in keep},
+        res["model"] = {"intercept": float(b[0]), "coef": {feats[j]: float(v) for j, v in zip(keep, b[1:])},
+                        "lo": {feats[j]: float(lo[j]) for j in keep}, "hi": {feats[j]: float(hi[j]) for j in keep},
+                        "mu": {feats[j]: float(mu[j]) for j in keep}, "sd": {feats[j]: float(sd[j]) for j in keep},
                         "cut_a": float(qa), "cut_b": float(qb), "deciles": [float(v) for v in np.percentile(pd_, range(5, 100, 5))]}
         res["check"] = {"slope": round(float(k[1]), 3), "p": pval(k[1] / s[1]) if s[1] else 1.0, "slope_halves": [round(v, 3) for v in hs],
                         "grades": {q: mean_ci(yc[m], gc[m]) for q, m in grp.items()},
