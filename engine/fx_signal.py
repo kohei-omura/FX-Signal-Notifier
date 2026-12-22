@@ -956,6 +956,12 @@ def compute_signal_stats(symbol, th_override=None, entry_range=None, rule=None,
                     TP_EXT_CHECK.append((dict(rs_), dict(sim), _simulate_exit_candidates(
                         oh, i, side, entry, tp, sl, sl_pips, aligned_s=aligned_s)))
             TRADE_SINK.append((times[i], side, rs_, cost))
+        if WATCH_SINK is not None:
+            import watch_study
+            WATCH_SINK.append({"t": times[i], "c": cost, "w": watch_study.study_trade(
+                sys.modules[__name__], symbol, oh, i, side, entry, tp, sl, sl_pips * PIP_SIZE,
+                {"ef": ef_s, "es": es_s, "rsi": rsi_s, "atr": atr_s, "md": md_s, "bb": bb_s, "adx": adx_s, "al": aligned_s}, th),
+                "sim": {k: sim.get(k) for k in ("advice", "advice_watch")}})
         for name, r in _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips,
                                                  aligned_s=aligned_s).items():
             cand_r.setdefault(name, []).append((r, cost))
@@ -1592,6 +1598,7 @@ def _simulate_exit_candidates(oh, i, side, entry, tp, sl, sl_pips, aligned_s=Non
 #   3) 値段が元のTPを越えたら、逆指値を 元のTP−0.2R へ上げる（指値なしは最高値−0.5Rを追う）
 # 1本の足の中で逆指値と指値の両方に触れたら、逆指値を先とみなす（保守的）。
 # 伸ばすか決める足で元のTPにも届いていたら、元のTPで約定したとみなす（伸ばす前に約定）。
+WATCH_SINK = None          # リストの時だけ、🟡利確検討の検証（watch_study.py）の記録を貯める
 TP_EXT_SINK = False        # True の時だけ TRADE_SINK に下の結果も載せる（普段の検証は重くしない）
 TP_EXT_CHECK = None        # テスト用
 TP_EXT_TRIGGER = 0.9

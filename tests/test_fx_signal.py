@@ -8825,5 +8825,51 @@ class SwingDocTest(unittest.TestCase):
         self.assertEqual(S.aligned_at(ed, 14 * H), -1)
 
 
+
+class WatchStudyTest(RunTestCase):
+    """🟡利確検討で売るか持つかの検証（2026-12-22 事前登録）。"""
+
+    def setUp(self):
+        super().setUp()
+        import watch_study as W
+        self.W = W
+        self.addCleanup(setattr, F, "WATCH_SINK", None)
+        F.MODE = "mtf"; F.P = F.PARAMS["mtf"]
+        F.STATS_DAYS = dict(F.STATS_DAYS, mtf=45); F.STATS_MAX_BARS = dict(F.STATS_MAX_BARS, mtf=10 ** 6)
+
+    def test_matches_the_existing_exit_simulator(self):
+        """🟡で売る＝advice_watch、持つ＝advice と、取引ごとにぴったり同じR。"""
+        F.WATCH_SINK = []
+        for s in F.SYMBOLS:
+            F.compute_signal_stats(s)
+        got = [x for x in F.WATCH_SINK if x["w"]]
+        self.assertGreater(len(got), 5, "🟡の場面が作れていない")
+        for x in got:
+            self.assertAlmostEqual(x["w"]["sell"], x["sim"]["advice_watch"], places=3)
+            self.assertAlmostEqual(x["w"]["hold"], x["sim"]["advice"], places=3)
+            self.assertLessEqual(x["w"]["wj"], x["w"]["hj"])
+
+    def _parts(self, f):
+        out = []
+        for p, (a, _) in self.W.PERIODS.items():
+            t0 = datetime.datetime.combine(a, datetime.time(12), F.JST).timestamp() * 1000
+            rows = []
+            for k in range(300):
+                tech = 1 if k % 2 else -1
+                rows.append({"t": int(t0 + k * 86400000 * 3), "c": 0.02, "wj": 1, "hj": 9, "end": "tp", "why": ["adx"],
+                             "sell": 0.2 + 0.001 * (k % 7), "tech": tech, "macd": 1 if k % 3 else -1, "al": 1 if k % 5 else 0,
+                             "hold": 0.2 + f(k, tech)})
+            out.append({"period": p, "sym": "x", "trades": 400, "rows": rows})
+        return out
+
+    def test_judge(self):
+        noise = lambda k: ((k * 37) % 11 - 5) / 5
+        r = self.W.judge(self._parts(lambda k, t: 0.5 * t + noise(k)))
+        self.assertEqual(r["directive"], {"rule": "S1"})
+        r = self.W.judge(self._parts(lambda k, t: noise(k)))
+        self.assertEqual(r["directive"], {"rule": None, "always": "持つ"}); self.assertIsNone(r["q1"]["better"])
+        r = self.W.judge(self._parts(lambda k, t: -0.6 + noise(k)))
+        self.assertEqual(r["directive"], {"rule": None, "always": "売る"})
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

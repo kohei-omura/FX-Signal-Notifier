@@ -1,0 +1,76 @@
+name: Backtest watch signal - sell or hold (pre-registered)
+
+# 上位足フォローの🟡利確検討で売るか持つか（手動で1回）。決まりは engine/watch_study.py の先頭（2026-12-22 に結果を見る前にコミット）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  compute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        sym: [USD_JPY, EUR_JPY, GBP_JPY, AUD_JPY]
+        period: [old2, old, recent]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - env:
+          WS_SYMBOL: ${{ matrix.sym }}
+          WS_PERIOD: ${{ matrix.period }}
+        run: python engine/watch_study.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ws-${{ matrix.period }}-${{ matrix.sym }}
+          path: ws_*.json
+          retention-days: 7
+
+  merge:
+    needs: compute
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ws-*
+          path: parts
+          merge-multiple: true
+      - run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/watch_study.py merge parts/*.json
+            git add data/backtest.json
+            git commit -m "auto: watch signal sell-or-hold study (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            sleep 5
+          done
+          exit 1
