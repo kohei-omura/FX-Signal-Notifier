@@ -60637,5 +60637,132 @@
     },
     "generated_at": "2026-12-21 10:17 JST",
     "rule": "事前登録（2026-12-21）: 日足・4時間足の向き一致＋1時間足の押し目(H1)/ブレイク(H2)の確定足＋MACD、損切り=直近12本の安値/高値(ATR0.5〜3倍)、利確=2R、壁があれば見送り。4通貨23年。週の塊で頑健な95%区間の下限>0・前半後半>0・直近5年>0・Holm補正p<0.05で勝ち確定"
+  },
+  "watch_study": {
+    "q1": {
+      "est": -0.0257,
+      "ci_lo": -0.0481,
+      "ci_hi": -0.0033,
+      "p": 0.9876435339958131,
+      "n": 11110,
+      "by_period": {
+        "old2": -0.0159,
+        "old": -0.0459,
+        "recent": -0.0004
+      },
+      "better": "売る"
+    },
+    "q2": {
+      "S1": {
+        "est": -0.033,
+        "ci_lo": -0.1265,
+        "ci_hi": 0.0605,
+        "p": 0.7554654218359479,
+        "n_hold": 423,
+        "n_sell": 10687,
+        "diff_hold": -0.0574,
+        "diff_sell": -0.0244,
+        "label": "テクニカル点数",
+        "p_holm": 1.0,
+        "by_period": {
+          "old2": -0.1014,
+          "old": 0.0582,
+          "recent": -0.0759
+        },
+        "usable": false,
+        "avg_if_used": 0.278
+      },
+      "S2": {
+        "est": -0.0508,
+        "ci_lo": -0.1717,
+        "ci_hi": 0.0701,
+        "p": 0.7948813602512034,
+        "n_hold": 309,
+        "n_sell": 10801,
+        "diff_hold": -0.0751,
+        "diff_sell": -0.0243,
+        "label": "MACD",
+        "p_holm": 1.0,
+        "by_period": {
+          "old2": -0.1209,
+          "old": 0.0266,
+          "recent": -0.0682
+        },
+        "usable": false,
+        "avg_if_used": 0.2781
+      },
+      "S3": {
+        "est": 0.0089,
+        "ci_lo": -0.0434,
+        "ci_hi": 0.0612,
+        "p": 0.3692276076420841,
+        "n_hold": 9058,
+        "n_sell": 2052,
+        "diff_hold": -0.0241,
+        "diff_sell": -0.033,
+        "label": "含み益0.5R",
+        "p_holm": 1.0,
+        "by_period": {
+          "old2": 0.0495,
+          "old": -0.0056,
+          "recent": -0.0144
+        },
+        "usable": false,
+        "avg_if_used": 0.2606
+      },
+      "S4": {
+        "est": 0.0143,
+        "ci_lo": -0.0333,
+        "ci_hi": 0.0619,
+        "p": 0.2778239980044047,
+        "n_hold": 2998,
+        "n_sell": 8112,
+        "diff_hold": -0.0152,
+        "diff_sell": -0.0296,
+        "label": "上位足の揃い",
+        "p_holm": 1.0,
+        "by_period": {
+          "old2": -0.0418,
+          "old": 0.0453,
+          "recent": 0.0314
+        },
+        "usable": false,
+        "avg_if_used": 0.2761
+      }
+    },
+    "info": {
+      "trades": 15187,
+      "watch_first": 11110,
+      "sell": {
+        "avg_r": 0.2802,
+        "winrate": 96,
+        "sd": 0.255
+      },
+      "hold": {
+        "avg_r": 0.2545,
+        "winrate": 58,
+        "sd": 1.157
+      },
+      "median_min_to_watch": 30,
+      "median_min_to_end": 225,
+      "median_min_to_tp": 180,
+      "median_profit_r_at_watch": 0.238,
+      "within_30min": 64,
+      "why": {
+        "al": 73,
+        "rsi": 0,
+        "adx": 46
+      },
+      "end": {
+        "tp": 36,
+        "sl": 42,
+        "app": 22
+      }
+    },
+    "directive": {
+      "rule": null,
+      "always": "売る"
+    },
+    "generated_at": "2026-12-22 20:06 JST"
   }
 }
