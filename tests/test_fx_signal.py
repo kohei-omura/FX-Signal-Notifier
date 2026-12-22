@@ -11,6 +11,7 @@
   - API障害でクラッシュしたり通知が二重に飛んだりしないこと
 """
 import collections, datetime, json, os, random, re, shutil, subprocess, sys, tempfile, time, types, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "engine"))
@@ -419,6 +420,90 @@ class MtfTest(RunTestCase):
         mock_api.fail_mode = enough
         F.htf_trend("USD_JPY", "4hour")
         self.assertEqual(len(years), 1, "通常時に余計な取得が発生している")
+
+
+class HtfAccuracyTest(RunTestCase):
+    """上位足の表示の正確さ（2026-12-22 の監査で見つかった不具合）。"""
+
+    def _market(self, now, closed=(), fail=lambda iv, key: False, seed=5):
+        """now までの1時間足・4時間足を返すGMO役。closed は休場の日(JST)。時計も now に合わせる。"""
+        import random
+        r = random.Random(seed); H = 3600000; px = 150.0; one = {}
+        end = int(now.timestamp() * 1000)
+        for t in range(end // H * H - 24 * 90 * H, end // H * H + H, H):
+            d = datetime.datetime.fromtimestamp(t / 1000, F.JST)
+            if F.fx_closed(d) or (d - datetime.timedelta(hours=6)).date() in closed:
+                continue
+            px += r.gauss(0, 0.12); one[t] = px
+        four = {}
+        for t in sorted(one):
+            four[t - t % (4 * H)] = one[t]
+        self.asked = []
+
+        def day(sym, key, iv=None):
+            self.asked.append((iv, key))
+            if fail(iv, key):
+                return {}
+            if iv == "4hour":
+                return {t: (c, c, c) for t, c in four.items() if str(datetime.datetime.fromtimestamp(t / 1000, F.JST).year) == key}
+            return {t: (c, c, c) for t, c in one.items()
+                    if (datetime.datetime.fromtimestamp(t / 1000, F.JST) - datetime.timedelta(hours=6)).strftime("%Y%m%d") == key}
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+        for n in ("klines_day",):
+            self.addCleanup(setattr, F, n, F.__dict__[n])
+        F.klines_day = day
+        p = mock.patch.object(F.datetime, "datetime", Clock); p.start(); self.addCleanup(p.stop)
+        F._MTF_CACHE.clear()
+        return one, four
+
+    def _truth(self, rows, dur, now):
+        ts = [t for t in sorted(rows) if t + dur <= now.timestamp() * 1000]
+        c = [rows[t] for t in ts]; a, b = F.ema_series(c, 12), F.ema_series(c, 26)
+        o = 1 if a[-1] > b[-1] else -1
+        return (o if (a[-1] - a[-2]) * o > 0 else 0), o
+
+    def test_every_hour_matches_a_long_calculation(self):
+        """月曜・連休明け・年明けでも、長い期間で計算した向きと同じ。"""
+        J = F.JST; D = datetime.date
+        for day, closed in ((datetime.datetime(2026, 12, 21, 9, 2, tzinfo=J), ()),
+                            (datetime.datetime(2026, 12, 28, 9, 2, tzinfo=J), (D(2026, 12, 25),)),
+                            (datetime.datetime(2027, 1, 4, 10, 2, tzinfo=J), (D(2026, 12, 25), D(2027, 1, 1))),
+                            (datetime.datetime(2027, 1, 12, 15, 2, tzinfo=J), (D(2027, 1, 1),))):
+            for seed in range(5):
+                one, four = self._market(day, closed, seed=seed)
+                self.assertEqual(F.htf_state("USD_JPY", "1hour"), (*self._truth(one, 3600000, day), True), (day, seed))
+                self.assertEqual(F.htf_state("USD_JPY", "4hour"), (*self._truth(four, 14400000, day), True), (day, seed))
+                mock.patch.stopall()
+
+    def test_missing_latest_bars_are_not_shown_as_range(self):
+        """当年の4時間足だけ取れない → 前年の足で「今の向き」を出していた。前回の判定か「取得できず」にする。"""
+        now = datetime.datetime(2026, 12, 22, 20, 3, tzinfo=F.JST)
+        self._market(now, fail=lambda iv, key: iv == "4hour" and key == "2026")
+        v = F.mtf_view("USD_JPY")
+        self.assertTrue(v["na"]); self.assertEqual(v["aligned"], 0); self.assertIn("取得できず", v["label"])
+        F._MTF_CACHE.clear()
+        self.write(F.STATUS_FILE, {"generated_at": "2026-12-22 19:55 JST", "pairs": [
+            {"symbol": "USD_JPY", "mtf": {"1hour": -1, "4hour": -1, "aligned": -1, "label": "1h↓下降 / 4h↓下降"}}]})
+        v = F.mtf_view("USD_JPY")
+        self.assertEqual((v["aligned"], v["late"]), (-1, True))
+        F._MTF_CACHE.clear()
+        self.write(F.STATUS_FILE, {"generated_at": "2026-12-22 12:00 JST", "pairs": [{"symbol": "USD_JPY", "mtf": {"aligned": -1}}]})
+        self.assertTrue(F.mtf_view("USD_JPY")["na"], "8時間前の判定を今として出している")
+
+    def test_missing_today_is_noticed_within_the_hour(self):
+        now = datetime.datetime(2026, 12, 22, 20, 3, tzinfo=F.JST)
+        self._market(now, fail=lambda iv, key: iv == "1hour" and key == "20261222")
+        self.assertFalse(F.htf_state("USD_JPY", "1hour")[2], "当日の1時間足が無いのに、前日の向きを今として出している")
+
+    def test_pause_is_not_called_range(self):
+        self.addCleanup(setattr, F, "htf_state", F.htf_state)
+        F.htf_state = lambda s, tf: (0, -1, True) if tf == "1hour" else (-1, -1, True)
+        v = F.mtf_view("USD_JPY")
+        self.assertEqual((v["label"], v["aligned"], v["order"]["1hour"]), ("1h↘下降の一息 / 4h↓下降", 0, -1))
 
 
 class ExitPolicyTest(RunTestCase):
@@ -1564,7 +1649,8 @@ class ModeAwareWordingTest(RunTestCase):
         F.MODE = "mtf"; F.P = F.PARAMS["mtf"]
         self.assertEqual(F._hold_basis(-0.31, -1), "上位足は下降のまま")
         self.assertEqual(F._hold_basis(0.53, 1), "上位足は上昇のまま")
-        self.assertIn("レンジ", F._hold_basis(0.53, 0))
+        self.assertIn("崩れた", F._hold_basis(0.53, 0))
+        self.assertIn("一息", F._hold_basis(0.53, 0, "pause"))
         for b in (F._hold_basis(-0.31, -1), F._hold_basis(0.53, 0)):
             self.assertNotIn("スコア", b, "判定に使っていないスコアを理由にしている")
         F.MODE = "day"; F.P = F.PARAMS["day"]

@@ -1907,35 +1907,77 @@ def confirmed_bars(rows, interval, now_ms=None):
     return ts
 
 
-def htf_trend(symbol, interval):
-    """上位足のトレンド方向を返す。1=上昇 / -1=下降 / 0=どちらでもない(レンジ)。
-       EMA(12/26)の位置関係と、速いEMAの傾きの両方が揃った時だけ方向を確定する。"""
-    today = datetime.datetime.now(JST).date()
+HTF_BARS_WANT = 130        # 平均線(EMA26)の出だしの誤差が消える本数。5日ぶん(月曜は約70本)では向きがずれることがあった
+HTF_DAYS_MAX = 16          # 1時間足を遡る日数の上限（年末年始・連休でも足りるように）
+HTF_KEEP_MIN = 180         # 取得に失敗した時、前回の判定をそのまま使ってよい時間（分）
+
+
+def htf_state(symbol, interval):
+    """上位足の状態 (向き, 平均線の並び, 使えるか) を返す。
+
+       向き … 1=上昇 / -1=下降 / 0=どちらでもない。EMA(12/26)の並びと、速いEMAの傾きが両方揃った時だけ
+       並び … EMA12 が EMA26 より上=1 / 下=-1。向きが0でも並びが残っていれば「一息」、並びも逆転したら「崩れた」
+       使えるか … 足が足りない・最新の足が取れていない時は False（レンジと見分けるため）
+
+       以前は1時間足を直近5日ぶんしか使わず、2026-11-05〜12-22 の表示の0.7%（月曜・火曜が多い）で向きがずれていた。
+       年末年始は本数が足りず、相場と関係なく「レンジ」になる所だった。"""
+    now = datetime.datetime.now(JST)
+    today = now.date()
     ef_p, es_p = MTF_EMA
     need = es_p + 3
     # 4時間足以上は年指定、1時間足以下は日付指定（GMO APIの仕様）
-    year_mode = interval in ("4hour", "8hour", "12hour", "1day")
-    if year_mode:
-        keys = [{"date": str(today.year)}]
+    if interval in ("4hour", "8hour", "12hour", "1day"):
+        rows = dict(_htf_closes(symbol, interval, [{"date": str(today.year)}]))
+        # 年明けは当年の足だけでは足りない（29本あっても出だしの誤差が残る）。足りない時だけ前年も取る
+        if len(rows) < HTF_BARS_WANT:
+            rows.update(_htf_closes(symbol, interval, [{"date": str(today.year - 1)}]))
     else:
-        keys = [{"date": (today - datetime.timedelta(days=b)).strftime("%Y%m%d")} for b in range(0, 5)]
-    rows = _htf_closes(symbol, interval, keys)
-    # 年指定の足は年明け直後だと当年のバーが足りず、常に0(レンジ)を返してしまう
-    # ＝上位足フィルタが黙って効かなくなる。足りない時だけ前年も取りに行く。
-    if year_mode and len(rows) < need:
-        rows.update(_htf_closes(symbol, interval, [{"date": str(today.year - 1)}]))
-    closes = [rows[t] for t in confirmed_bars(rows, interval)]
+        rows = {}
+        for back in range(HTF_DAYS_MAX):
+            d = today - datetime.timedelta(days=back)
+            if d.weekday() == 6:                  # 日曜(JST)の足は無い
+                continue
+            rows.update(_htf_closes(symbol, interval, [{"date": d.strftime("%Y%m%d")}]))
+            if len(rows) > HTF_BARS_WANT:
+                break
+    ts = confirmed_bars(rows, interval)
+    closes = [rows[t] for t in ts]
     if len(closes) < need:
-        # ここで0を返すと「レンジ」と区別が付かず、上位足フィルタが黙って効かなくなる
         warn(f"{symbol} の{interval}足が{len(closes)}本しか取れず、上位足の判定ができません",
              tag=f"mtf:{interval}")
-        return 0
+        return 0, 0, False
+    # 最新の足が抜けていないか。当日ぶん・当年ぶんの取得だけが失敗すると、古い足で判定した向きが「今」として出てしまう
+    dur = BARMIN.get(interval, 60)
+    end = datetime.datetime.fromtimestamp(ts[-1] / 1000, JST) + datetime.timedelta(minutes=dur)
+    ok = now - end < datetime.timedelta(days=10) and (fx_closed(now) or trading_minutes(end, now) < dur + _htf_grace(today, now.hour))
     ef = ema_series(closes, ef_p); es = ema_series(closes, es_p)
-    if ef[-1] > es[-1] and ef[-1] > ef[-2]:
-        return 1
-    if ef[-1] < es[-1] and ef[-1] < ef[-2]:
-        return -1
-    return 0
+    order = 1 if ef[-1] > es[-1] else -1 if ef[-1] < es[-1] else 0
+    return (order if (ef[-1] - ef[-2]) * order > 0 else 0), order, ok
+
+
+def _htf_grace(d, hour=12):
+    """最新の足が遅れてよい分数。GMOは朝6時台（夏は5時台）の足が毎日無いので、その直後は1時間多く見る。
+       クリスマスと元日の前後は休場・短縮で足が無い日があるので、1日ぶん多く見る。"""
+    holiday = (d.month == 12 and (24 <= d.day <= 29 or d.day == 31)) or (d.month == 1 and d.day <= 5)
+    return 30 * 60 if holiday else (80 if 5 <= hour <= 8 else 20)
+
+
+def htf_trend(symbol, interval):
+    """上位足のトレンド方向。1=上昇 / -1=下降 / 0=どちらでもない。"""
+    return htf_state(symbol, interval)[0]
+
+
+def _last_mtf(symbol):
+    """前回の実行が status.json に残した上位足（HTF_KEEP_MIN 分以内の時だけ）。"""
+    st = read_json(STATUS_FILE) or {}
+    try:
+        at = datetime.datetime.strptime(st["generated_at"], "%Y-%m-%d %H:%M JST").replace(tzinfo=JST)
+        if datetime.datetime.now(JST) - at > datetime.timedelta(minutes=HTF_KEEP_MIN):
+            return None
+        m = next(x["mtf"] for x in st["pairs"] if x["symbol"] == symbol)
+        return dict(m) if m and not m.get("na") else None
+    except (KeyError, TypeError, ValueError, StopIteration):
+        return None
 
 
 def mtf_view(symbol):
@@ -1945,16 +1987,28 @@ def mtf_view(symbol):
         return None
     if symbol in _MTF_CACHE:
         return _MTF_CACHE[symbol]
-    out = {}
+    out = {}; order = {}; ok = True
     for tf in MTF_TFS:
         try:
-            out[tf] = htf_trend(symbol, tf)
+            out[tf], order[tf], good = htf_state(symbol, tf)
+            ok = ok and good
         except Exception as e:
             print(f"[WARN] {symbol} {tf} MTF判定失敗: {e}", file=sys.stderr)
-            out[tf] = 0
+            out[tf], order[tf], ok = 0, 0, False
+    if not ok:
+        # 取れていないのに「レンジ」と見せない。少し前の判定があればそれを使い、無ければ「取得できず」と出す
+        warn(f"{symbol} の上位足の最新の足を取れませんでした。前回の判定を使います", tag=f"mtf:{symbol}")
+        prev = _last_mtf(symbol)
+        out = prev or {**{tf: 0 for tf in MTF_TFS}, "aligned": 0, "na": True, "label": "上位足を取得できず"}
+        out["late"] = True
+        _MTF_CACHE[symbol] = out
+        return out
+    out["order"] = order
     arrow = {1: "↑上昇", -1: "↓下降", 0: "→レンジ"}
     short = {"1hour": "1h", "4hour": "4h", "1day": "日足"}
-    out["label"] = " / ".join(f"{short.get(tf, tf)}{arrow[out[tf]]}" for tf in MTF_TFS)
+    # 向きが消えても、平均線の並びが残っていれば「一息」（2026-12-22 の実測で、外れた時の96%がこれ。83%は同じ向きに戻った）
+    rest = {1: "↗上昇の一息", -1: "↘下降の一息", 0: "→レンジ"}
+    out["label"] = " / ".join(f"{short.get(tf, tf)}{arrow[out[tf]] if out[tf] else rest[order[tf]]}" for tf in MTF_TFS)
     vals = [out[tf] for tf in MTF_TFS]
     # 全上位足が同じ方向に揃っていれば「目線が固定」できている状態
     out["aligned"] = vals[0] if (vals and all(v == vals[0] and v != 0 for v in vals)) else 0
@@ -2317,7 +2371,7 @@ def load_entry_log():
     return {"entries": []}
 
 
-def _hold_basis(score, aligned_raw):
+def _hold_basis(score, aligned_raw, state=None):
     """保有中の判定の『根拠』を、実際に使った値で書く。
 
        判定は hold_alignment() を通していて、mtf では上位足の向き(±1)、
@@ -2329,7 +2383,8 @@ def _hold_basis(score, aligned_raw):
             return "上位足は上昇のまま"
         if aligned_raw == -1:
             return "上位足は下降のまま"
-        return "上位足が揃わなくなった＝レンジ化"
+        return {"pause": "1時間足が一息ついた（上位足の並びはまだ続いている）",
+                "na": "上位足を取得できず"}.get(state, "上位足の並びが崩れた")
     if P.get("judge") == "tech":
         return f"テクニカル{score:+.2f}"
     return f"スコア{score:+.2f}"
@@ -2554,7 +2609,7 @@ def pair_bias(score, rsi, aligned):
             hi = MTF_PULLBACK_RSI[1]
             return (f"戻り待ち RSI{rsi:.1f}→{hi}以上で売り" if rsi is not None
                     else f"戻り待ち（RSI{hi}以上で売り）")
-        return "対象外（上位足がレンジ）"
+        return "対象外（上位足が揃っていない）"
     # スイングは構造上、売りシグナルを出せない。
     # スコアの到達範囲は 0.45*tech + 0.55*fund で、fund は通貨ごとの固定値
     # （USD/JPY +0.5 等）。下限は -0.175〜-0.230 にしかならず、売りに必要な
@@ -3107,7 +3162,7 @@ def position_advice(p, ticker, sc, prev_mfe=None):
     # 理由文に書く根拠。mtfは上位足の向きで判定しているので、その値を書く。
     aligned_raw = ((mtf_view(sym) or {}).get("aligned")
                    if P.get("rule") == "mtf_pullback" else None)
-    basis = _hold_basis(score, aligned_raw)
+    basis = _hold_basis(score, aligned_raw, mtf_hold_state(sym, side) if P.get("rule") == "mtf_pullback" else None)
     # 最高益(MFE)を更新（保存先はstatus.json側）。
     # 初回は建値だけで初期化すると、その回すでに乗っていた含み益のピークを取りこぼす
     # （＝トレール利確の押し戻し量を過小評価する）ので、現在値も必ず取り込む。
@@ -3273,6 +3328,18 @@ def load_prev_state():
     except Exception:
         pass
     return out
+
+
+def mtf_hold_state(symbol, side):
+    """建てた方向から見た上位足。full=揃っている / pause=4時間足は同じ向きで1時間足も並びは同じ（一息） / broken=崩れた / na=取得できず"""
+    mv = mtf_view(symbol) or {}
+    if mv.get("na"):
+        return "na"
+    d = 1 if side == "long" else -1
+    if all((mv.get(tf, 0) or 0) * d > 0 for tf in MTF_TFS):
+        return "full"
+    o = (mv.get("order") or {}).get("1hour", 0)
+    return "pause" if (mv.get("4hour", 0) or 0) * d > 0 and o * d > 0 else "broken"
 
 
 def mtf_basis(symbol, side):

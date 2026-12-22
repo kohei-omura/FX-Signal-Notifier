@@ -1672,6 +1672,10 @@ function holdScore(PP,ps){
   if(PP&&PP.judge==='tech'&&ps.tech!=null&&ps.tech!=='') return +ps.tech;
   return (ps.score!=null?ps.score:0);
 }
+// 建てた方向から見た上位足（fx_signal.py の mtf_hold_state と同じ）
+function mtfHoldState(sym,side){const m=MTF_BY_SYM[sym]||{},d=side==='long'?1:-1;if(m.na)return 'na';
+  if((m['1hour']||0)*d>0&&(m['4hour']||0)*d>0)return 'full';
+  return (m['4hour']||0)*d>0&&((m.order||{})['1hour']||0)*d>0?'pause':'broken';}
 function holdBasis(p,ps){
   const md=(p.mode||p.entry_mode||(S&&S.mode)||'scalp');
   const PP=JS_PARAMS[md]||JS_PARAMS.scalp;
@@ -1679,7 +1683,8 @@ function holdBasis(p,ps){
     const al=(MTF_BY_SYM[p.symbol]||{}).aligned;
     if(al===1)return '上位足は上昇のまま';
     if(al===-1)return '上位足は下降のまま';
-    return '上位足が揃わなくなった＝レンジ化';
+    {const _h=mtfHoldState(p.symbol,p.side||'long');
+      return _h==='pause'?'1時間足が一息ついた（上位足の並びはまだ続いている）':_h==='na'?'上位足を取得できず':'上位足の並びが崩れた';}
   }
   const sc=holdScore(PP,ps);
   return (PP.judge==='tech'?'テクニカル':'スコア')+(sc>=0?'+':'')+sc.toFixed(2);
@@ -3503,7 +3508,7 @@ function pairBias(score,rsi,P,aligned){
     const lo=MTF_PULLBACK_RSI[0],hi=MTF_PULLBACK_RSI[1];
     if(aligned===1)return rsi!=null?`押し目待ち RSI${rsi.toFixed(1)}→${lo}以下で買い`:`押し目待ち（RSI${lo}以下で買い）`;
     if(aligned===-1)return rsi!=null?`戻り待ち RSI${rsi.toFixed(1)}→${hi}以上で売り`:`戻り待ち（RSI${hi}以上で売り）`;
-    return '対象外（上位足がレンジ）';
+    return '対象外（上位足が揃っていない）';
   }
   /* スイングは構造上、売りシグナルを出せない。スコアの到達範囲は
      0.45*tech + 0.55*fund で、fund は通貨ごとの固定値(USD/JPY +0.5 等)。
@@ -3725,7 +3730,7 @@ function scorePair(sym,o,P){const closes=o.map(r=>r[2]);if(closes.length<Math.ma
   if(P.rule==='mtf_pullback'){
     const _lo=MTF_PULLBACK_RSI[0],_hi=MTF_PULLBACK_RSI[1];
     reasons.unshift(_al==null?'上位足の判定待ち'
-      :_al===0?'上位足が不一致（レンジ）'
+      :_al===0?'上位足が揃っていない'
       :`上位足${_al===1?'↑':'↓'}揃い・${_al===1?`RSI${_lo}以下で押し目買い`:`RSI${_hi}以上で戻り売り`}`);
   }
   return {price,ef,es,rsi:Math.round(rv*10)/10,adx:Math.round(adxVal*10)/10,atr:a,tp_pips:Math.round(tpp*10)/10,sl_pips:Math.round(slp*10)/10,
