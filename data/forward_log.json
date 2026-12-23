@@ -1,38 +1,6 @@
 {
-  "updated": "2026-12-23T06:56:04.447Z",
+  "updated": "2026-12-23T15:02:18.809Z",
   "entries": [
-    {
-      "sym": "GBP_JPY",
-      "mode": "mtf",
-      "side": "short",
-      "entry": 209.431,
-      "fill": 209.431,
-      "sp": 0.009,
-      "tp": 209.02900000000002,
-      "sl": 209.68200000000002,
-      "b": 1.601593625498008,
-      "ts": 1790228816029,
-      "open": false,
-      "edgeOn": true,
-      "rawPct": 33,
-      "pct": 33,
-      "edgeAdj": 0,
-      "mark": "no",
-      "src": "main",
-      "subFilter": null,
-      "result": "sl",
-      "R": -1,
-      "closed": 1790231400000,
-      "bars": 2,
-      "heldMin": 30,
-      "exit": 209.682,
-      "policies": {
-        "tp_sl": -1.0359,
-        "advice": -1.0359,
-        "advice_watch": -1.0359
-      },
-      "resolvedBy": "server"
-    },
     {
       "sym": "AUD_JPY",
       "mode": "mtf",
@@ -9509,14 +9477,26 @@
       "sl": 161.78,
       "b": 1.5923076923076922,
       "ts": 1797940094249,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 29,
       "pct": 30,
       "edgeAdj": 1,
       "mark": "no",
       "src": "main",
-      "subFilter": null
+      "subFilter": null,
+      "result": "sl",
+      "R": -1,
+      "closed": 1798015500000,
+      "bars": 83,
+      "heldMin": 1245,
+      "exit": 161.78,
+      "policies": {
+        "tp_sl": -1.0385,
+        "advice": 0.3462,
+        "advice_watch": 0.1
+      },
+      "resolvedBy": "server"
     },
     {
       "sym": "EUR_JPY",
@@ -9529,14 +9509,46 @@
       "sl": 172.666,
       "b": 1.591549295774648,
       "ts": 1798008948361,
-      "open": true,
+      "open": false,
       "edgeOn": true,
       "rawPct": 28,
       "pct": 28,
       "edgeAdj": 0,
       "mark": "no",
       "src": "sub",
-      "subFilter": "adx40"
+      "subFilter": "adx40",
+      "result": "sl",
+      "R": -1,
+      "closed": 1798010100000,
+      "bars": 1,
+      "heldMin": 15,
+      "exit": 172.666,
+      "policies": {
+        "tp_sl": -1.0704,
+        "advice": -1.0704,
+        "advice_watch": -1.0704
+      },
+      "resolvedBy": "server"
+    },
+    {
+      "sym": "USD_JPY",
+      "mode": "swing",
+      "side": "long",
+      "entry": 161.92,
+      "fill": 161.925,
+      "sp": 0.005,
+      "tp": 162.208,
+      "sl": 161.76,
+      "b": 1.8,
+      "ts": 1798038128807,
+      "open": true,
+      "edgeOn": true,
+      "rawPct": 50,
+      "pct": 50,
+      "edgeAdj": 0,
+      "mark": "hold",
+      "src": "sub",
+      "subFilter": "all"
     }
   ]
 }
