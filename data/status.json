@@ -686,7 +686,7 @@
     "avg_pips": 2.567,
     "risk_pct": 2.0,
     "by_lev": 6000,
-    "alone": false,
+    "alone": true,
     "eff_lev_cap": 15,
     "winrate": 59,
     "date": "2027-01-08",
@@ -695,6 +695,15 @@
       "2026-12-30",
       "2027-01-05"
     ]
+  },
+  "margin": {
+    "pct": 102.3,
+    "need_yen": 71823,
+    "value_yen": 73461,
+    "carry_need": 0,
+    "dup": false,
+    "keep_ratio": 0.682,
+    "only_gotobi": false
   },
   "line": {
     "used": 148,
@@ -2293,6 +2302,41 @@
       }
     }
   ],
-  "open_positions": [],
-  "closed_positions": []
+  "open_positions": [
+    {
+      "id": "p1798120536491",
+      "symbol": "AUD_JPY",
+      "side": "long",
+      "entry": 105.624,
+      "lot": 17000.0,
+      "current": 105.619,
+      "pips": -0.5,
+      "yen": -85,
+      "tp_price": 105.98,
+      "sl_price": 105.426,
+      "adv_level": "hold",
+      "adv_label": "🟢 ホールド",
+      "adv_reason": "入った根拠が続いている（テクニカル+0.48）",
+      "mfe": 105.624,
+      "profit_atr": -0.05,
+      "mode": "swing",
+      "basis": null,
+      "basis_label": null,
+      "lock_r": null,
+      "evi": null,
+      "sell": null,
+      "overstay": false,
+      "oversize": false,
+      "ext": null,
+      "ext_tp": null,
+      "ext_sl": null
+    }
+  ],
+  "closed_positions": [],
+  "warnings": [
+    {
+      "tag": "margin",
+      "msg": "証拠金維持率が102%です。100%を切るとNYクローズの判定で追証、50%でロスカット。一部を決済して150%以上に戻してください"
+    }
+  ]
 }
