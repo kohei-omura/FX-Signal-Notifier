@@ -5,10 +5,10 @@
     "pct": 47,
     "full": false
   },
-  "generated_at": "2026-12-24 10:15 JST",
+  "generated_at": "2026-12-24 10:20 JST",
   "market_open": true,
   "mode": "mtf",
-  "blackout": true,
+  "blackout": false,
   "weights": {
     "tech": 0.85,
     "fund": 0.15
@@ -677,10 +677,10 @@
     "stop": 30.0,
     "tp": 50,
     "units": 5000,
-    "ask": 161.832,
+    "ask": 161.843,
     "equity": 75306,
-    "sl_now": 161.532,
-    "tp_now": 162.332,
+    "sl_now": 161.543,
+    "tp_now": 162.343,
     "max_loss_yen": 1500,
     "avg_pips": 2.567,
     "risk_pct": 2.0,
@@ -696,12 +696,12 @@
     ]
   },
   "margin": {
-    "pct": 104.4,
-    "need_yen": 71205,
-    "value_yen": 74360,
+    "pct": 104.6,
+    "need_yen": 71210,
+    "value_yen": 74481,
     "carry_need": 0,
     "dup": false,
-    "keep_ratio": 0.696,
+    "keep_ratio": 0.697,
     "only_gotobi": false
   },
   "line": {
@@ -716,24 +716,25 @@
   "pairs": [
     {
       "symbol": "USD_JPY",
-      "bid": 161.827,
-      "ask": 161.832,
-      "rsi": 55.2,
+      "bid": 161.838,
+      "ask": 161.843,
+      "rsi": 56.8,
       "adx": 14.8,
-      "ema_f": 161.796,
-      "ema_s": 161.787,
+      "ema_f": 161.798,
+      "ema_s": 161.788,
       "atr": 0.0494,
       "tp_pips": 15.4,
       "sl_pips": 9.6,
-      "score": 0.251,
-      "tech": 0.207,
+      "score": 0.278,
+      "tech": 0.239,
       "fund": 0.5,
       "signal": null,
-      "bias": "押し目待ち RSI55.2→40以下で買い",
+      "bias": "押し目待ち RSI56.8→40以下で買い",
       "reasons": [
         "手法:様子見",
+        "EMA上(9vs21)",
         "MACDヒスト+",
-        "RSI55",
+        "RSI57",
         "ADX15(弱)"
       ],
       "closes": [
@@ -796,7 +797,7 @@
         161.715,
         161.82,
         161.845,
-        161.827
+        161.838
       ],
       "ema_f_series": [
         161.747,
@@ -858,7 +859,7 @@
         161.763,
         161.774,
         161.788,
-        161.796
+        161.798
       ],
       "ema_s_series": [
         161.721,
@@ -920,9 +921,9 @@
         161.772,
         161.776,
         161.782,
-        161.787
+        161.788
       ],
-      "blackout": true,
+      "blackout": false,
       "cost_r": 0.052,
       "cost_r_base": 0.021,
       "spread": {
@@ -1024,12 +1025,7 @@
         }
       },
       "skip_reason": null,
-      "next_news": {
-        "title": "BOJ Gov Ueda Speaks",
-        "time": "10:05",
-        "in_min": -10,
-        "country": "JPY"
-      },
+      "next_news": null,
       "hold_tp_min": 195,
       "hold_sl_min": 195,
       "tp_winrate": 39,
@@ -1117,29 +1113,30 @@
         "need": 40,
         "label": "RSI",
         "way": "下",
-        "gap_now": 15.2
+        "gap_now": 16.8
       }
     },
     {
       "symbol": "EUR_JPY",
-      "bid": 172.759,
-      "ask": 172.764,
-      "rsi": 56.2,
+      "bid": 172.768,
+      "ask": 172.773,
+      "rsi": 57.3,
       "adx": 15.1,
-      "ema_f": 172.714,
-      "ema_s": 172.704,
-      "atr": 0.0555,
-      "tp_pips": 17.3,
-      "sl_pips": 10.8,
-      "score": 0.25,
-      "tech": 0.223,
+      "ema_f": 172.716,
+      "ema_s": 172.705,
+      "atr": 0.0559,
+      "tp_pips": 17.4,
+      "sl_pips": 10.9,
+      "score": 0.27,
+      "tech": 0.247,
       "fund": 0.4,
       "signal": null,
       "bias": "対象外（上位足が揃っていない）",
       "reasons": [
         "手法:様子見",
+        "EMA上(9vs21)",
         "MACDヒスト+",
-        "RSI56",
+        "RSI57",
         "ADX15(弱)"
       ],
       "closes": [
@@ -1202,7 +1199,7 @@
         172.628,
         172.737,
         172.782,
-        172.759
+        172.768
       ],
       "ema_f_series": [
         172.842,
@@ -1264,7 +1261,7 @@
         172.67,
         172.683,
         172.703,
-        172.714
+        172.716
       ],
       "ema_s_series": [
         172.799,
@@ -1326,9 +1323,9 @@
         172.685,
         172.69,
         172.698,
-        172.704
+        172.705
       ],
-      "blackout": true,
+      "blackout": false,
       "cost_r": 0.046,
       "cost_r_base": 0.037,
       "spread": {
@@ -1430,12 +1427,7 @@
         }
       },
       "skip_reason": null,
-      "next_news": {
-        "title": "BOJ Gov Ueda Speaks",
-        "time": "10:05",
-        "in_min": -10,
-        "country": "JPY"
-      },
+      "next_news": null,
       "hold_tp_min": 308,
       "hold_sl_min": 248,
       "tp_winrate": 25,
@@ -1528,17 +1520,17 @@
     },
     {
       "symbol": "GBP_JPY",
-      "bid": 206.394,
-      "ask": 206.403,
-      "rsi": 60.0,
+      "bid": 206.39,
+      "ask": 206.399,
+      "rsi": 59.6,
       "adx": 19.0,
-      "ema_f": 206.313,
-      "ema_s": 206.287,
-      "atr": 0.0793,
-      "tp_pips": 24.7,
-      "sl_pips": 15.5,
-      "score": 0.365,
-      "tech": 0.342,
+      "ema_f": 206.312,
+      "ema_s": 206.286,
+      "atr": 0.0807,
+      "tp_pips": 25.2,
+      "sl_pips": 15.7,
+      "score": 0.357,
+      "tech": 0.332,
       "fund": 0.5,
       "signal": null,
       "bias": "対象外（上位足が揃っていない）",
@@ -1609,7 +1601,7 @@
         206.194,
         206.342,
         206.417,
-        206.394
+        206.39
       ],
       "ema_f_series": [
         206.512,
@@ -1671,7 +1663,7 @@
         206.241,
         206.262,
         206.293,
-        206.313
+        206.312
       ],
       "ema_s_series": [
         206.485,
@@ -1733,11 +1725,11 @@
         206.254,
         206.262,
         206.276,
-        206.287
+        206.286
       ],
-      "blackout": true,
-      "cost_r": 0.058,
-      "cost_r_base": 0.058,
+      "blackout": false,
+      "cost_r": 0.057,
+      "cost_r_base": 0.057,
       "spread": {
         "pips": 0.9,
         "base": 0.9,
@@ -1837,12 +1829,7 @@
         }
       },
       "skip_reason": null,
-      "next_news": {
-        "title": "BOJ Gov Ueda Speaks",
-        "time": "10:05",
-        "in_min": -10,
-        "country": "JPY"
-      },
+      "next_news": null,
       "hold_tp_min": 90,
       "hold_sl_min": 210,
       "tp_winrate": 28,
@@ -1928,20 +1915,20 @@
     },
     {
       "symbol": "AUD_JPY",
-      "bid": 105.281,
-      "ask": 105.288,
-      "rsi": 60.5,
+      "bid": 105.275,
+      "ask": 105.282,
+      "rsi": 60.0,
       "adx": 17.9,
       "ema_f": 105.223,
       "ema_s": 105.193,
-      "atr": 0.0591,
-      "tp_pips": 18.4,
-      "sl_pips": 11.5,
-      "score": 0.328,
-      "tech": 0.315,
+      "atr": 0.0603,
+      "tp_pips": 18.8,
+      "sl_pips": 11.8,
+      "score": 0.318,
+      "tech": 0.303,
       "fund": 0.4,
       "signal": null,
-      "bias": "押し目待ち RSI60.5→40以下で買い",
+      "bias": "押し目待ち RSI60.0→40以下で買い",
       "reasons": [
         "手法:様子見",
         "EMA上(9vs21)",
@@ -2009,7 +1996,7 @@
         105.176,
         105.243,
         105.304,
-        105.278
+        105.274
       ],
       "ema_f_series": [
         105.036,
@@ -2135,9 +2122,9 @@
         105.185,
         105.193
       ],
-      "blackout": true,
-      "cost_r": 0.061,
-      "cost_r_base": 0.043,
+      "blackout": false,
+      "cost_r": 0.059,
+      "cost_r_base": 0.042,
       "spread": {
         "pips": 0.7,
         "base": 0.7,
@@ -2237,12 +2224,7 @@
         }
       },
       "skip_reason": null,
-      "next_news": {
-        "title": "BOJ Gov Ueda Speaks",
-        "time": "10:05",
-        "in_min": -10,
-        "country": "JPY"
-      },
+      "next_news": null,
       "hold_tp_min": 135,
       "hold_sl_min": 75,
       "tp_winrate": 50,
@@ -2330,7 +2312,7 @@
         "need": 40,
         "label": "RSI",
         "way": "下",
-        "gap_now": 20.5
+        "gap_now": 20.0
       }
     }
   ],
@@ -2341,16 +2323,16 @@
       "side": "long",
       "entry": 161.913,
       "lot": 11000.0,
-      "current": 161.827,
-      "pips": -8.6,
-      "yen": -946,
+      "current": 161.838,
+      "pips": -7.5,
+      "yen": -825,
       "tp_price": 162.201,
       "sl_price": 161.753,
-      "adv_level": "watch",
-      "adv_label": "🟡 利確検討",
-      "adv_reason": "まもなく重要指標（BOJ Gov Ueda Speaks/発表中(±15分)）",
+      "adv_level": "hold",
+      "adv_label": "🟢 ホールド",
+      "adv_reason": "入った根拠が続いている（テクニカル+0.15）",
       "mfe": 161.938,
-      "profit_atr": -0.81,
+      "profit_atr": -0.71,
       "mode": "swing",
       "basis": null,
       "basis_label": null,
@@ -2368,7 +2350,7 @@
   "warnings": [
     {
       "tag": "margin",
-      "msg": "証拠金維持率が104%です。100%を切るとNYクローズの判定で追証、50%でロスカット。一部を決済して150%以上に戻してください"
+      "msg": "証拠金維持率が105%です。100%を切るとNYクローズの判定で追証、50%でロスカット。一部を決済して150%以上に戻してください"
     }
   ]
 }
