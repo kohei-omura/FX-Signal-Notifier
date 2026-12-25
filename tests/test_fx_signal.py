@@ -9532,5 +9532,59 @@ class YenBiasTest(RunTestCase):
         self.assertIn("は見送り（ほかの建玉と合わせた", F.gotobi_open_message(z))
 
 
+class ProReportTest(unittest.TestCase):
+    """engine/pro_report.py: 答えの分かっているデータで、統計の計算を確かめる。"""
+
+    def setUp(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy なし")
+        import pro_report as P
+        self.np, self.P = np, P
+
+    def test_daily_series(self):
+        D = datetime.date
+        days, r = self.P.daily([(D(2024, 1, 5), 1.0), (D(2024, 1, 6), 1.0), (D(2024, 1, 8), -1.0), (D(2023, 1, 1), 9.0)], D(2024, 1, 1), D(2024, 1, 12), 2)
+        self.assertEqual(len(days), 10); got = dict(zip(days, r))
+        self.assertAlmostEqual(got[D(2024, 1, 5)], 0.04, msg="土曜の早朝に建てた分は金曜へ"); self.assertAlmostEqual(got[D(2024, 1, 8)], -0.02)
+        self.assertAlmostEqual(sum(r), 0.02, msg="期間の外は数えない")
+
+    def test_metrics_by_hand(self):
+        m = self.P.metrics(self.np.array([0.1, -0.1, 0.05, -0.2, 0.3]))
+        self.assertAlmostEqual(m["mdd"], (0.9 * 1.05 * 0.8 - 1) * 100); self.assertEqual(m["under_days"], 4)
+
+    def test_deflated_sharpe_sees_through_luck(self):
+        r = self.np.random.default_rng(1); best = []
+        for _ in range(60):
+            Z = r.standard_normal((800, 200)); best.append(self.P.deflated(Z[:, (Z.mean(0) / Z.std(0)).argmax()])["dsr"])
+        self.assertTrue(35 < self.np.mean(best) < 65, "運だけの一番良い物は50%前後のはず")
+        self.assertGreater(self.P.deflated(r.standard_normal(2000) + 0.15)["dsr"], 95)
+
+    def test_pbo(self):
+        r = self.np.random.default_rng(2); M = r.standard_normal((800, 20))
+        self.assertGreater(self.np.mean([self.P.pbo(r.standard_normal((800, 20)))["pbo"] for _ in range(4)]), 25)
+        M[:, 3] += 0.4
+        self.assertLess(self.P.pbo(M)["pbo"], 1)
+
+    def test_day_moves_include_the_weekend_gap(self):
+        D = datetime.date
+        class S:
+            def minutes(s, sym, d):
+                t0 = int(datetime.datetime(d.year, d.month, d.day, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+                return {D(2024, 1, 5): [(t0 + 72000000, 100, 100, 100, 100, 1)],
+                        D(2024, 1, 7): [(t0 + 79200000, 98, 98.2, 97, 98, 1), (t0 + 79260000, 98, 99, 98, 99, 1)]}.get(d, [])
+        v = self.P.day_moves(S(), "USD_JPY", D(2024, 1, 5), D(2024, 1, 8))
+        self.assertEqual(list(v), [D(2024, 1, 8)]); self.assertAlmostEqual(v[D(2024, 1, 8)][0], -0.03); self.assertAlmostEqual(v[D(2024, 1, 8)][2], -0.03)
+
+    def test_events_do_not_overlap(self):
+        D = datetime.date; base = D(2024, 1, 1); r = random.Random(0)
+        M = {s: {base + datetime.timedelta(days=i): [-r.random() / 10, r.random() / 10, -0.01, 0.01] for i in range(200)} for s in self.P.SYMS}
+        ev = self.P.pick_events(M)
+        self.assertEqual([e["kind"] for e in ev], ["円高"] * 6 + ["円安"] * 4)
+        a = [D.fromisoformat(e["date"]) for e in ev[:6]]
+        self.assertTrue(all(abs((x - y).days) > 5 for i, x in enumerate(a) for y in a[i + 1:]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

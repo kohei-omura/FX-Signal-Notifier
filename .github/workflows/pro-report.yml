@@ -1,0 +1,70 @@
+name: 運用レポート（成績の証明・まぐれの検査・急変への耐性）
+
+# 決まりは engine/pro_report.py の先頭（2026-12-26 に結果を見る前にコミット）。
+# 手動=全部を作り直す（取引は filter_study の結果を使う） / 毎週土曜=直近の値動き（VaR用）だけ更新
+on:
+  workflow_dispatch:
+    inputs:
+      trades_run:
+        description: '取引データ（backtest-filter.yml の実行番号）'
+        required: true
+  schedule:
+    - cron: '17 1 * * 6'
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - if: github.event_name == 'workflow_dispatch'
+        run: pip install quantstats==0.0.86
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fs-*
+          path: parts
+          merge-multiple: true
+          run-id: ${{ inputs.trades_run }}
+          github-token: ${{ github.token }}
+      - if: github.event_name == 'workflow_dispatch'
+        working-directory: parts
+        run: |
+          pids=()
+          for s in gotobi USD_JPY EUR_JPY GBP_JPY AUD_JPY; do python ../engine/pro_report.py $s & pids+=($!); done
+          for p in "${pids[@]}"; do wait "$p"; done
+      - env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            if [ "$EVENT" = "workflow_dispatch" ]; then python engine/pro_report.py merge parts; fi
+            python engine/pro_report.py recent
+            git add data/pro_report.json
+            git commit -m "auto: 運用レポートを更新 [skip ci]" || exit 0
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            sleep 5
+          done
+          exit 1
