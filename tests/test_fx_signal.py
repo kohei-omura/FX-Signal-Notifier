@@ -9356,5 +9356,66 @@ class TrendFilterTest(unittest.TestCase):
         self.assertEqual(got, [("mtf", "big4h")])
 
 
+class PairChartTest(unittest.TestCase):
+    """fxchart.js: カードのローソク足。線の価格がカードの数字と同じで、判定に触れないこと。"""
+
+    def _node(self, js):
+        node = shutil.which("node") or shutil.which("nodejs")
+        if not node:
+            self.skipTest("node なし")
+        r = subprocess.run([node, "-e", "const X=require(%s);%s" % (json.dumps(os.path.join(ROOT, "fxchart.js")), js)],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    ROWS = "const R=[];for(let i=0;i<100;i++)R.push([150.10,149.90,150,1.7e12+i*9e5,150]);R[70]=[150.30,149.90,150,R[70][3],150];R[80]=[150.10,149.60,150,R[80][3],150];"
+
+    def test_lines_match_the_card_numbers(self):
+        v = self._node(self.ROWS + "const o={tp:20,sl:10};console.log(JSON.stringify([1,-1].map(d=>X.levels({bid:150,signal:null},o,R,d))))")
+        self.assertAlmostEqual(v[0]["tp"], 150.2); self.assertAlmostEqual(v[0]["sl"], 149.9)
+        self.assertAlmostEqual(v[1]["tp"], 149.8); self.assertAlmostEqual(v[1]["sl"], 150.1)
+        self.assertEqual((v[0]["hi"], v[0]["lo"]), (150.3, 149.6))
+        self.assertTrue(v[0]["ref"], "合図が無い時は参考線")
+
+    def test_signal_uses_the_notified_price_only_on_its_side(self):
+        v = self._node(self.ROWS + "const o={tp:20,sl:10},p={bid:150.05,entry_ref:150,signal:'買い'};console.log(JSON.stringify([1,-1].map(d=>X.levels(p,o,R,d))))")
+        self.assertEqual((v[0]["entry"], v[0]["ref"]), (150, False))
+        self.assertEqual((v[1]["entry"], v[1]["ref"]), (150.05, True))
+
+    def test_position_against_recent_high_and_low(self):
+        v = self._node(self.ROWS + "const f=(b,tp,sl,d)=>{const x=X.levels({bid:b},{tp,sl},R,d);return [x.tpNote.k,x.slNote.k,x.tpNote.x]};"
+                       "console.log(JSON.stringify([f(150,20,10,1),f(150,40,50,1),f(150.4,10,10,1),f(150,50,10,-1),f(149.5,10,10,-1)]))")
+        self.assertEqual([x[:2] for x in v], [["inside", "in"], ["wall", "out"], ["over", "in"], ["wall", "in"], ["over", "in"]])
+        self.assertIn("30.0pips", v[1][2]); self.assertIn("直近高値", v[1][2]); self.assertIn("直近安値", v[3][2])
+
+    def test_forming_bar_is_not_the_recent_high(self):
+        v = self._node(self.ROWS + "R[99]=[151,149,150,R[99][3],150];console.log(JSON.stringify(X.levels({bid:150},{tp:20,sl:10},R,1)))")
+        self.assertEqual((v["hi"], v["lo"]), (150.3, 149.6))
+
+    def test_side_order(self):
+        v = self._node("const s=(p,o,m)=>X.sideOf(p,o,m);console.log(JSON.stringify([s({signal:'売り'},{lean:1}),s({signal:null},{side:1,lean:-1}),"
+                       "s({signal:null},{lean:-1}),s({signal:null,score:-0.2},{}),s({signal:null},{lean:1},{d:-1,sig:0}),s({signal:'買い'},{},{d:-1,sig:0})]))")
+        self.assertEqual(v, [-1, 1, -1, -1, -1, 1])
+
+    def test_candles_are_ordered_and_in_japan_time(self):
+        v = self._node("const r=(t)=>[2,1,1.5,t*1000,1.2];console.log(JSON.stringify(X.candles([r(100),r(200),r(200),r(150),[2,1,1.5,3e5]])))")
+        self.assertEqual([c["time"] - 9 * 3600 for c in v], [100, 200])
+        self.assertEqual(v[0], {"time": 100 + 9 * 3600, "open": 1.2, "high": 2, "low": 1, "close": 1.5})
+
+    def test_library_is_pinned_and_checked(self):
+        with open(os.path.join(ROOT, "fxchart.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertRegex(js, r"lightweight-charts@\d+\.\d+\.\d+/")
+        self.assertIn("integrity=SRI", js); self.assertIn("attributionLogo:true", js)
+        for word in ("notify", "fetch(", "scorePair", "fwdRecord"):
+            self.assertNotIn(word, js, "表示だけのはずのファイルが判定・通信に触れている")
+
+    def test_wired_into_the_page(self):
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        for x in ('<script src="fxchart.js?v=1"></script>', "FXC.feed(sym,MODE0,barMin,oh)", "FXC.sync()", "+k.openTime,+k.open]"):
+            self.assertEqual(src.count(x), 1, x)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

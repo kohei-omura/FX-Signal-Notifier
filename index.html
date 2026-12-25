@@ -75,6 +75,19 @@
   .meter.no{background:rgba(240,97,109,.1);border-color:rgba(240,97,109,.4)}
   svg{display:block;width:100%;height:64px;margin-top:11px;overflow:visible}
   .rsiwrap{margin-top:11px}
+  .fxc{margin-top:10px;border:1px solid var(--line);border-radius:11px;padding:9px 9px 8px;background:rgba(6,10,17,.45)}
+  .fxc-h{display:flex;align-items:center;gap:6px;justify-content:space-between;min-height:30px}
+  .fxc-t{font-family:var(--mono);font-size:10px;opacity:.7;line-height:1.3}
+  .fxc-b{display:flex;gap:5px;flex:none}
+  .fxc-b button,.fxc-tog{font-family:var(--jp);font-size:11px;font-weight:500;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+  .fxc-b button.on{border-color:var(--gold);color:var(--gold);background:rgba(56,214,245,.1)}
+  .fxc-tog{margin-top:10px;width:100%;padding:9px}
+  .fxc-c{height:220px;margin-top:6px;position:relative}
+  .fxc-host{position:absolute;inset:0}
+  .fxc-w{height:100%;display:grid;place-items:center;font-size:12px;opacity:.6;text-align:center;padding:0 16px}
+  .fxc-n{font-size:12px;line-height:1.7;margin-top:6px;min-height:122px}
+  .fxc-v{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px}.fxc-v b{font-family:var(--mono)}.fxc-v .e{color:var(--gold)}
+  .fxc-s{opacity:.62;font-size:11px;line-height:1.55;margin-top:2px}
   .rsibar{position:relative;height:6px;border-radius:6px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
   .rsibar i{position:absolute;top:-1px;width:2px;height:8px;background:var(--ink);border-radius:2px}
   .rsibar .zoneL{position:absolute;left:0;top:0;bottom:0;width:30%;background:rgba(74,222,155,.10)}
@@ -700,6 +713,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="fxchart.js?v=1"></script>
 <script>
 const $ = s => document.querySelector(s);
 let S={pairs:[]}, POS={positions:[]}, PRICE={};
@@ -2426,11 +2440,16 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   var _open=_acc!=null?(_acc==='1'):(_view==='detail');
   // 機能4: 🟢/🟡カードにワンタップ登録ボタン（既存addPosフォームを事前入力して開くだけ）
   var _qa=(p.signal&&(conf.cls==='ok'||conf.cls==='hold'))?`<button class="qabtn" onclick="quickAdd('${p.symbol}')">📥 この条件で登録</button>`:'';
+  // ローソク足と建値・利確・損切り（fxchart.js）。幅は上の「TP目安／SL目安」と同じ数字を渡す
+  var _gb=gotobiNow()&&p.symbol==='USD_JPY',_or=(_m&&_m.order)||{},_chart='';
+  try{if(window.FXC&&!pachiOn())_chart=FXC.html(p,{mode:S.mode||'scalp',open:!!S.market_open,tp:_gb&&S.gotobi.tp?S.gotobi.tp:p.tp_pips,sl:_gb?(S.gotobi.stop||30):p.sl_pips,
+    side:_gb?1:0,lean:(_m&&_m.aligned)||(_or['1hour']===_or['4hour']?_or['4hour']:0)||0});}catch(e){}
   return`<div class="card ${_open?'':'simple'}" data-sym="${p.symbol}" data-sig="${p.signal==='買い'?'buy':(p.signal==='売り'?'sell':'none')}" style="animation-delay:${i*60}ms"><div class="row"><span class="sym">${p.symbol.replace('_','/')}</span>${sg}</div>
     ${meter}
     <div class="row" style="margin-top:8px"><span class="price">${fmt(p.bid)}</span>${_qa}</div>
     ${gotobiNow()&&p.symbol==='USD_JPY'?`<div class="gbline">🗓 今日は五十日：<b>8:00に買い ${S.gotobi.units?Number(S.gotobi.units).toLocaleString()+'通貨':''}</b> → 9:55に決済。「＋追加」で<b>ATRで自動</b>を選べば、五十日のTP/SLで登録されます</div>`:''}
     <div class="chips"><span class="chip tp" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 TP':'TP目安'} <b>+${fmt(gotobiNow()&&p.symbol==='USD_JPY'&&S.gotobi.tp?S.gotobi.tp:p.tp_pips)}p</b></span><span class="chip sl" title="ATRから毎回計算し直す推奨値。相場が動けばこの数字も動きます。登録した時点の値がその建玉に固定されます">${gotobiNow()&&p.symbol==='USD_JPY'?'🗓五十日 SL':'SL目安'} <b>-${fmt(gotobiNow()&&p.symbol==='USD_JPY'?(S.gotobi.stop||30):p.sl_pips)}p</b></span>${_costR!=null?`<span class="chip" title="この1往復で必ず払うスプレッド。1リスクに占める割合も併記">コスト <b>${_costYen!=null?Math.round(_costYen).toLocaleString()+'円':''}</b>${_costYen!=null?` <span style="opacity:.7">(${Math.round(_costR*100)}%)</span>`:`${Math.round(_costR*100)}%`}</span>`:''}</div>${_costBadge}
+    ${_chart}
     ${conf.evi?'':hist5Box(p.symbol)}
     <div class="reasons" style="opacity:.75;font-size:11px">📌 TP/SLは<b>変動する目安</b>（ATR連動・更新のたび再計算）。実際に発注する価格は登録後の保有カード「発注レベル」を見てください</div>
     ${lotBox}
@@ -2886,6 +2905,7 @@ function render(){
   var _plist=(S.pairs||[]).slice();
   if(!_nosort){var _rk={ok:0,hold:1,no:2};_plist.sort(function(a,b){var ca=confluence(a,STATS[(S.mode||'scalp')+a.symbol]),cb=confluence(b,STATS[(S.mode||'scalp')+b.symbol]);var r=(_rk[ca.cls]-_rk[cb.cls]);if(r!==0)return r;return Math.abs((b.score||0))-Math.abs((a.score||0));});}
   $('#pairs').innerHTML=_plist.map(pairCard).join('')||'<div class="empty">データなし</div>';
+  try{if(window.FXC)FXC.sync();}catch(e){}
   const op=computeOpen();
   $('#positions').innerHTML=op.length?op.map(posCard).join(''):'<div class="empty">保有ポジションなし — 「＋追加」から登録できます</div>';
   const cp=(POS.positions||[]).filter(p=>p.status==='closed').reverse();
@@ -3775,7 +3795,7 @@ async function fetchDay(base,sym,interval,off,last){
   if(off<0&&KCACHE[key])return KCACHE[key];
   const path=`/public/v1/klines?symbol=${sym}&priceType=BID&interval=${interval}&date=${date}`;
   try{const r=await fetch(`${base}?path=${encodeURIComponent(path)}${last?'&last='+last:''}&t=${Date.now()}`,{cache:'no-store'});
-    const j=await r.json(),rows={};(j.data||[]).forEach(k=>{rows[+k.openTime]=[+k.high,+k.low,+k.close,+k.openTime];});
+    const j=await r.json(),rows={};(j.data||[]).forEach(k=>{rows[+k.openTime]=[+k.high,+k.low,+k.close,+k.openTime,+k.open];});
     if(off<0&&Object.keys(rows).length)KCACHE[key]=rows;
     return rows;}catch(e){return {};}}
 async function fetchKlines(base,sym,P,need){
@@ -4005,6 +4025,7 @@ async function liveSignals(){
     if(S.mode!==MODE0)return;
     for(const {sym,oh} of datas){
       if(oh.length<30)continue;
+      try{if(window.FXC)FXC.feed(sym,MODE0,barMin,oh);}catch(e){}   // カードの図は、判定に使った足をそのまま描く
       const sc=scorePair(sym,oh,P);if(!sc)continue;
       let sig=S.market_open?sc.side:null;
       // ★上位足と逆行するシグナルは出さない（実績: 逆行は順張りの5.5倍の損失）
