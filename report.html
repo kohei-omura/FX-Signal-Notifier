@@ -1,0 +1,67 @@
+<!doctype html><html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FX Navi 運用レポート</title>
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#080b11;--card:#10151e;--line:#222b3a;--ink:#e9edf3;--mut:#94a1b5;--acc:#38d6f5;--up:#4ee0a2;--dn:#ff8593;--wa:#ffc76a;--mono:'IBM Plex Mono',monospace;--serif:'Shippori Mincho',serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.75 'Zen Kaku Gothic New',sans-serif;padding:max(env(safe-area-inset-top),18px) 16px calc(env(safe-area-inset-bottom) + 48px)}
+main{max-width:860px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding-bottom:14px}
+h1{font:700 26px/1.3 var(--serif);margin:6px 0 0}h2{font:700 19px/1.4 var(--serif);margin:36px 0 4px}h3{font-size:14px;margin:20px 0 6px}
+a{color:var(--acc)}.back{font-size:13px;text-decoration:none}.lead,.note{color:var(--mut);margin:4px 0 12px}.note{font-size:12px;line-height:1.7}
+small{font-size:11px;color:var(--mut);font-weight:400}
+button,select,input{font:500 13px/1.4 inherit;font-family:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-height:40px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.up{color:var(--up)}.dn{color:var(--dn)}.wa{color:var(--wa)}
+#verdicts{display:grid;gap:8px}
+.vd{display:grid;grid-template-columns:1fr auto;gap:2px 12px;text-align:left;width:100%;padding:11px 14px;border-left:3px solid var(--wa)}
+.vd.ok{border-left-color:var(--up)}.vd.ng{border-left-color:var(--dn)}.vd.on{background:#16202d;border-color:var(--acc)}
+.vn{font-weight:700;font-size:14px}.vn small{margin-left:8px}.vt{font-size:13px;font-weight:700}.vm{grid-column:1/-1;font-size:12px;color:var(--mut)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.tile .l{font-size:11.5px;color:var(--mut)}.tile .v{font:600 21px/1.35 var(--mono);overflow-wrap:anywhere}.tile .v small{display:block}.tile .n{font-size:11px;line-height:1.5;color:var(--mut)}
+#curve{position:relative;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
+svg{display:block;width:100%;height:auto;touch-action:pan-y}svg text{font:500 11px var(--mono);fill:var(--mut)}svg .end{fill:var(--ink);font-size:13px}
+.gr{stroke:var(--line);stroke-width:1}.base{stroke:var(--mut);opacity:.55}.ln{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.dot,.hv circle{fill:var(--acc);stroke:var(--card);stroke-width:2}.hv line{stroke:var(--mut);stroke-width:1}
+.tip{position:absolute;top:6px;background:#1b2636;border:1px solid var(--line);border-radius:7px;padding:3px 9px;font:500 12px var(--mono);pointer-events:none;white-space:nowrap}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font:500 12px/1.4 var(--mono)}th,td{padding:6px 7px;text-align:right;white-space:nowrap}thead th{color:var(--mut);font-weight:500}tbody tr{border-top:1px solid var(--line)}
+tbody th{text-align:left;font-weight:600}#months td{min-width:42px}#months th:first-child{position:sticky;left:0;background:var(--card)}.z{color:var(--mut);opacity:.5}.tot{font-weight:600;border-left:1px solid var(--line)}
+.sh thead th:first-child{text-align:left}.sh th:first-child{white-space:normal;font-family:'Zen Kaku Gothic New',sans-serif}.sh small{display:block}.sh td{font-size:14px}.sh .st{font:500 12px 'Zen Kaku Gothic New',sans-serif;white-space:normal;min-width:84px}
+.kd{font-size:10.5px;border:1px solid var(--line);border-radius:5px;padding:1px 5px;margin-right:6px;color:var(--mut)}
+.mt{display:grid;grid-template-columns:minmax(120px,215px) 1fr 66px;gap:10px;align-items:center;margin:9px 0;font-size:13px}.mt i{position:relative;height:9px;background:rgba(148,161,181,.16);border-radius:4px}
+.mt b{position:absolute;inset:0 auto 0 0;background:#6b7a90;border-radius:0 4px 4px 0}.mt b.ok{background:var(--up)}.mt em{position:absolute;left:95%;top:-4px;bottom:-4px;border-left:1.5px dashed var(--ink)}.mt strong{font:600 13px var(--mono);text-align:right}
+.big{font:600 38px/1.1 var(--mono);margin-top:4px}.two{display:flex;gap:8px;margin:10px 0}.two .on{border-color:var(--acc);color:var(--acc)}
+#ifrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}#ifrow label{font-size:11.5px;color:var(--mut)}#ifrow select,#ifrow input{width:100%;margin-top:2px;font-size:16px}
+.empty{padding:22px;text-align:center;color:var(--mut)}#wait{padding:60px 0;text-align:center;color:var(--mut)}li{margin:5px 0}ul{padding-left:20px}
+@media(max-width:560px){.tiles{grid-template-columns:1fr 1fr}#ifrow{grid-template-columns:1fr 1fr}.mt{grid-template-columns:1fr 62px}.mt span{grid-column:1/-1;margin-bottom:-6px}.vd{grid-template-columns:1fr}h1{font-size:23px}}
+@media print{:root{--bg:#fff;--card:#fff;--line:#cfd6e0;--ink:#111827;--mut:#556070;--acc:#0b6f94;--up:#0b7a4b;--dn:#b3243a;--wa:#8a5a00}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{padding:0;font-size:12px}.noprint,.two,.back{display:none!important}.vd.on{background:#fff}h2{break-after:avoid}.tile,tr,.vd,#curve{break-inside:avoid}.scroll{overflow:visible}#months td,#months th{padding:3px;font-size:9px;min-width:0}}
+</style></head><body><main>
+<header><div><a class="back" href="./tools.html">← ツールへ戻る</a><h1>運用レポート</h1><small id="made"></small></div><button id="print" class="noprint">印刷・PDFで保存</button></header>
+<div id="wait">読み込み中…</div>
+<div id="body" hidden>
+<h2>結論</h2><p class="lead">「勝ちの根拠あり」は、利益が誤差の範囲を超え、かつ、たくさん試した分の「まぐれ」を差し引いても残る物だけです。押すと下に詳しい成績が出ます。</p>
+<div id="verdicts"></div>
+<section id="detail"><h2 id="dname"></h2><p class="lead" id="dsub"></p><div class="tiles" id="tiles"></div>
+<h3>資金の動き（最初を100とした時）</h3><div id="curve"></div>
+<h3>月ごとの成績</h3><div class="scroll" id="months"></div><p class="note" id="mnote"></p></section>
+<h2>まぐれの検査</h2><h3>まぐれでは説明しにくい確率（割引シャープレシオ）</h3><div id="luck"></div>
+<h3>過去の成績で選ぶと外れる確率（PBO）</h3><div id="pbo"></div>
+<section id="own"><h2>急変への耐性</h2><p class="lead">2003年からの23年で、円が一番大きく動いた10日がもう一度来たら、資金の何%が動くか。</p>
+<div class="two" role="group" aria-label="試す建玉"><button data-m="if">もしも</button><button data-m="own">今の建玉</button></div>
+<div id="ifrow"><label>通貨<select id="i_sym"></select></label><label>向き<select id="i_side"><option value="1">買い</option><option value="-1">売り</option></select></label>
+<label>資金の何倍<select id="i_lev"><option>1</option><option>3</option><option>5</option><option>10</option><option selected>15</option><option>25</option></select></label><label>損切り幅（pips）<input id="i_sl" inputmode="decimal" value="20"></label></div>
+<div class="scroll" id="shock"></div><p class="note">損切りありでも、相場が飛ぶと指定の値段では約定しません。ここでは、その日の1分間で一番大きな飛びの分だけ滑ったとしています（悪い側の目安）。実際のロスカットの動きは考えていません。</p>
+<h3>ふだんの1日の損（直近の値動きから）</h3><div id="var"></div><p class="note">損切りを考えない場合の数字です。直近の日々の値動きをそのまま当てはめています。</p></section>
+<h2>前提と限界</h2><ul>
+<li>取引はすべて過去データでの検証です。実際の約定ではありません。将来の利益を約束する物ではありません。</li>
+<li>データはデューカスコピー銀行の1分足（売値）。GMOの公表スプレッドを差し引いています。スワップ、指標発表時の広がり、約定の遅れは入っていません。</li>
+<li>6〜8時台は、スプレッドが開いて実際には取れないため除いています。</li>
+<li>点数の境目は2018年11月より前のデータで決め、成績はその後の8年だけで出しています。ただしこの8年は、ほかの検証でも見ています。</li>
+<li>1回の損切り額を資金の一定割合にそろえた計算で、1,000通貨の刻みと証拠金の上限は考えていません。少ない資金ではこのとおりになりません。</li>
+<li>五十日の利確幅（+50pips）は、23年のデータの中で5通りから選んだ物です。年末年始も含めて計算しています。</li>
+</ul><p class="note" id="ver"></p>
+</div></main><script src="report.js?v=1"></script></body></html>

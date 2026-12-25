@@ -9586,5 +9586,46 @@ class ProReportTest(unittest.TestCase):
         self.assertTrue(all(abs((x - y).days) > 5 for i, x in enumerate(a) for y in a[i + 1:]))
 
 
+class ReportPageTest(unittest.TestCase):
+    """report.js: 急変の試算・VaR・判定。"""
+
+    def _node(self, js):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node なし")
+        r = subprocess.run([node, "-e", "const X=require(%s);const D=require(%s);console.log(JSON.stringify((()=>{%s})()))"
+                            % (json.dumps(os.path.join(ROOT, "report.js")), json.dumps(os.path.join(ROOT, "data", "pro_report.json")), js)],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_stress_by_hand(self):
+        e = "const e={move:{USD_JPY:-5},jump:{USD_JPY:-1}},q=(side,sl)=>X.stress([{symbol:'USD_JPY',side,lot:10000,price:150,sl}],e);"
+        v = self._node(e + "return [q(1,null),q(1,20),q(1,700),q(-1,20)]")
+        self.assertAlmostEqual(v[0]["open"], -75000); self.assertAlmostEqual(v[0]["stop"], -75000, msg="損切りが無ければ同じ")
+        self.assertAlmostEqual(v[1]["stop"], -(0.20 + 1.5) * 10000, msg="損切り幅＋1分の飛び")
+        self.assertAlmostEqual(v[2]["stop"], -75000, msg="損切りなしより悪くはしない")
+        self.assertAlmostEqual(v[3]["stop"], 75000)
+
+    def test_var_by_hand(self):
+        v = self._node("const m={USD_JPY:[...Array(100).keys()].map(i=>i-50)};return X.valueAtRisk([{symbol:'USD_JPY',side:1,lot:100,price:100}],m,.95)")
+        self.assertEqual((v["n"], v["worst"], v["var"], v["cvar"]), (100, 5000, 4600, 4800))
+
+    def test_verdict_needs_both_conditions(self):
+        v = self._node("return [[.01,99,.1],[.01,92,.1],[-.01,99,.1],[-.1,1,-.02]].map(a=>X.verdict({ci_lo:a[0],dsr:a[1],avg_r:a[2]}).k)")
+        self.assertEqual(v, ["ok", "mid", "mid", "ng"])
+
+    def test_saved_report_is_complete(self):
+        v = self._node("return [Object.keys(D.strategies).sort(),D.events.length,Object.keys(D.recent.moves).length,Object.entries(D.strategies).filter(([k,s])=>X.verdict(s).k==='ok').map(x=>x[0])]")
+        self.assertEqual(v[0], ["day_ab", "gotobi", "gotobi_23", "mtf", "mtf_a", "swing"]); self.assertEqual(v[1:3], [10, 4])
+
+    def test_no_personal_numbers_are_sent_or_saved(self):
+        with open(os.path.join(ROOT, "report.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertNotIn("setItem", js); self.assertNotIn("POST", js); self.assertNotIn("http", js)
+        with open(os.path.join(ROOT, "data", "pro_report.json"), encoding="utf-8") as f:
+            self.assertNotIn("equity", f.read())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
