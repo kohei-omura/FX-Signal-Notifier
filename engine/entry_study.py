@@ -366,6 +366,24 @@ def without_early(folder, hours=(6, 7, 8)):
             o[q] = {"in": dict(mean_ci(y[a], g[a]), halves=[mean_ci(y[a & (half == i)], g[a & (half == i)]).get("avg_r") for i in (0, 1)]),
                     "early": mean_ci(y[w & early], g[w & early])}
     bt["entry_study"]["without_early"] = out
+    # 降り方（sell/hold）も、同じ取引から早朝を除いて比べ直す。5期間すべて
+    k = bt["entry_study"]["modes"]["mtf"]["model"]; R, E, per = [], [], []
+    for q, p in enumerate(PERIODS):
+        for fn in sorted(glob.glob(f"{folder}/es_mtf_{p}_*.npz")):
+            z = np.load(fn); ex = {int(e[0]): e for e in z["exits"]}
+            for r in z["rows"]:
+                if int(r[0]) in ex and int((r[0] / 3600000 + 0.25 + 9) % 24) not in hours:
+                    R.append(r[2:]); E.append(ex[int(r[0])]); per.append(q)
+    X, E, per = np.asarray(R), np.asarray(E), np.asarray(per); pred = np.full(len(X), k["intercept"])
+    for f_, c in k["coef"].items():
+        pred += c * (np.clip(X[:, FEATS.index(f_)], k["lo"][f_], k["hi"][f_]) - k["mu"][f_]) / k["sd"][f_]
+    ex_ = {}
+    for g_, w in (("A", pred >= k["cut_a"]), ("BC", pred < k["cut_a"]), ("ALL", pred > -9)):
+        t = weeks(E[w][:, 0]); ex_[g_] = {n: mean_ci(E[w][:, j], t) for j, n in enumerate(("sell", "hold"), 1)}
+        ex_[g_]["hold_sell"] = dict(mean_ci(E[w][:, 2] - E[w][:, 1], t), by_period=[round(float((E[w & (per == q)][:, 2] - E[w & (per == q)][:, 1]).mean()), 4) for q in range(5)])
+        c8 = w & (per >= 3); ex_[g_]["check_sell"] = mean_ci(E[c8][:, 1], weeks(E[c8][:, 0]))
+    bt["mtf_exit_study"]["without_early"] = ex_
+    print(json.dumps(ex_, ensure_ascii=False))
     F.write_json(B.OUT, bt)
     print(json.dumps(out, ensure_ascii=False))
 
