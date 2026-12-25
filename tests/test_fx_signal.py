@@ -9038,7 +9038,10 @@ class EvidenceTest(RunTestCase):
 
     def test_state_comes_from_the_check_period(self):
         t = self.tab
-        self.assertEqual({g: s["st"] for g, s in t["mtf"]["g"].items()}, {"A": "win", "B": "even", "C": "lose"})
+        self.assertEqual({g: s["st"] for g, s in t["mtf"]["g"].items()}, {"A": "even", "B": "even", "C": "lose"},
+                         "本番で見送る早朝を数えた実績（+0.08R=勝ち）を出している")
+        a = self.V.judge(t, "mtf", {"mom24": 60, "pips24": 90}, 1)
+        self.assertEqual((a["mark"], a["line"]), ("🟡 有望・未確定", True)); self.assertLess(t["mtf"]["g"]["A"]["n"], 1276)
         self.assertEqual({g: s["st"] for g, s in t["day"]["g"].items()}, {"A": "even", "B": "even", "C": "lose"})
         self.assertFalse(t["swing"]["usable"])
         self.assertEqual(self.V.judge(t, "scalp", {}, 1)["st"], "lose")
@@ -9050,6 +9053,7 @@ class EvidenceTest(RunTestCase):
             e = self.V.judge(self.tab, "mtf", {"mom24": z, "pips24": z}, 1)
             self.assertGreaterEqual(e["pts"], last); last = e["pts"]
             self.assertEqual(e["g"], "A" if e["pts"] >= 80 else "B" if e["pts"] >= 50 else "C")
+            self.assertEqual(e["line"], e["g"] == "A")
             self.assertEqual(e, self.V.judge(self.tab, "mtf", {"mom24": -z, "pips24": -z}, -1) | {"why": e["why"]}, "買いと売りで物差しが違う")
 
     def test_live_value_equals_the_study_value(self):
@@ -9095,7 +9099,7 @@ class EvidenceTest(RunTestCase):
     def test_only_proven_entries_reach_line(self):
         self.assertEqual(self._entry_run("win"), (True, True))
         t = next(x for x in self.sent["line"] if "USD_JPY 買い" in x)
-        self.assertIn("🟢 根拠あり（88点/100点）", t); self.assertIn("100回なら 勝ち47・負け53", t); self.assertNotIn("スコア", t)
+        self.assertIn("🟢 根拠あり（88点/100点）", t); self.assertIn("100回なら 勝ち", t); self.assertNotIn("スコア", t)
 
     def test_even_goes_to_mail_and_lose_is_silent(self):
         self.assertEqual(self._entry_run("even"), (False, True))
@@ -9143,8 +9147,8 @@ class EvidenceTest(RunTestCase):
                 "console.log(JSON.stringify([a.mark,a.cls,a.pct,b.mark,b.cls,c.mark,c.cls,eviBox(a),evidenceOf({symbol:'X'},'mtf')]))")
         r = json.loads(subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(r[:7], ["🟢 根拠あり", "ok", 88, "🔴 見送り", "no", "⚪ 合図待ち", "no"])
-        self.assertIn("勝ち47・負け53", r[7]); self.assertIn("+8,000円", r[7]); self.assertIsNone(r[8])
-        self.assertIn("cf.evi?cf.evi.st==='win'", src, "画面側のLINE送信が🟢だけになっていない")
+        self.assertIn("勝ち46・負け54", r[7]); self.assertIn("+6,500円", r[7]); self.assertNotIn("+8,000円", r[7]); self.assertIsNone(r[8])
+        self.assertIn("cf.evi?!!(cf.evi.line||cf.evi.st==='win')", src, "画面側のLINE送信が🟢だけになっていない")
 
     def test_watch_uses_the_confirmed_bar(self):
         self.addCleanup(setattr, self.V, "bars", self.V.bars)

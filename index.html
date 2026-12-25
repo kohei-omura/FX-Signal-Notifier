@@ -1023,7 +1023,7 @@ async function addPos(){if(POS_BUSY){toast('保存中です。少し待ってく
     pos.entry_mode=S.mode||'';
     if(_cf){ pos.entry_score=_cf.pct; pos.entry_mark=_cf.mark; pos.entry_got=_cf.got;
       const _ev=_cf.evi&&((EVI_BY_SYM[sym]||{})[pos.entry_mode]||{})[side==='long'?'buy':'sell'];
-      if(_ev){ pos.entry_evi={pts:_ev.pts,g:_ev.g,st:_ev.st}; pos.entry_score=_ev.pts; pos.entry_mark=EVI_MARK[_ev.st]; pos.entry_got=null; } }
+      if(_ev){ pos.entry_evi={pts:_ev.pts,g:_ev.g,st:_ev.st}; pos.entry_score=_ev.pts; pos.entry_mark=_ev.mark||EVI_MARK[_ev.st]; pos.entry_got=null; } }
     if(_lp){ pos.entry_signal=_lp.signal||''; pos.entry_bias=_lp.bias||''; pos.entry_rsi=_lp.rsi; pos.entry_tech=_lp.tech; pos.entry_fund=_lp.fund; }
     if(typeof zoneNow==='function'){ const _z=zoneNow(); pos.entry_zone=(_z&&(_z.name||_z.zone))?String(_z.name||_z.zone):(typeof _z==='object'?'':String(_z||'')); }
   }catch(e){}
@@ -2086,16 +2086,16 @@ const EVI_MARK={win:'🟢 根拠あり',even:'🟡 五分五分',lose:'🔴 見�
 function evidenceOf(pair,m){const t=EVI_TAB&&EVI_TAB[m],e=(EVI_BY_SYM[pair.symbol]||{})[m];if(!t||!e||!e.buy||!e.sell)return null;
   const has=!!pair.signal,v=has?(pair.signal==='買い'?e.buy:e.sell):((e.buy.pts||0)>=(e.sell.pts||0)?e.buy:e.sell);
   const s=v.g&&t.g?t.g[v.g]:t.all,pct=v.pts!=null?v.pts:50;
-  return{evi:v,stat:s,both:e,has,mark:has?EVI_MARK[v.st]:'⚪ 合図待ち',cls:has?EVI_CLS[v.st]:'no',pct:has?pct:Math.min(pct,39),rawPct:pct,
+  return{evi:v,stat:s,both:e,has,mark:has?(v.mark||EVI_MARK[v.st]):'⚪ 合図待ち',cls:has?EVI_CLS[v.st]:'no',pct:has?pct:Math.min(pct,39),rawPct:pct,
     got:Math.round((has?pct:0)*12)/100,total:12,det:v.why||[],edge:0,edgeWhy:[],edgeSrc:null};}
 function eviYen(s){const y=Math.round(s.avg_r*1000)*100;return(y>=0?'+':'−')+Math.abs(y).toLocaleString()+'円';}   // 1回の損切り1,000円で100回
-function eviBox(c){const v=c.evi,s=c.stat,f=x=>x.pts!=null?x.pts+'点':'点数なし',ic=x=>EVI_MARK[x.st].split(' ')[0];
+function eviBox(c){const v=c.evi,s=c.stat,f=x=>x.pts!=null?x.pts+'点':'点数なし',ic=x=>(x.mark||EVI_MARK[x.st]).split(' ')[0];
   if(!c.has)return`<div class="evi wait"><div class="ev-top"><b>⚪ 合図待ち</b><span class="ev-two">買うなら <b>${f(c.both.buy)}</b>${ic(c.both.buy)}　売るなら <b>${f(c.both.sell)}</b>${ic(c.both.sell)}</span></div></div>`;
   const w=Math.round(s.winrate);
   return`<div class="evi ${c.cls}"><div class="ev-top"><b>${c.mark}</b>${v.pts!=null?`<span class="ev-pts">${v.pts}<small>/100点</small></span>`:`<span class="ev-two">${v.st==='lose'?'どの場面でも負け越すモード':'点数で見分けられないモード'}</span>`}</div>`
     +(v.pts!=null?`<div class="ev-bar"><i style="width:${v.pts}%"></i><s style="left:50%"></s><s style="left:80%"></s></div>`:'')
     +`<div class="ev-100"><span>同じ場面で100回やると</span><b>勝ち${w}・負け${100-w}</b><b class="${v.st==='win'?'up':v.st==='lose'?'down':''}">${eviYen(s)}</b></div>`
-    +`<div class="ev-note">1回の損切り1,000円の場合（勝ちは平均+${Math.round(s.avg_win*1000).toLocaleString()}円・負けは平均−${Math.round(-s.avg_loss*1000).toLocaleString()}円）。過去8年の${s.n.toLocaleString()}回${v.st==='even'?'・<b>誤差の範囲＝勝てるとは言えません</b>':v.st==='lose'?'・<b>負けが確定している場面です</b>':'・<b>誤差を引いてもプラス</b>'}</div>`
+    +`<div class="ev-note">1回の損切り1,000円の場合（勝ちは平均+${Math.round(s.avg_win*1000).toLocaleString()}円・負けは平均−${Math.round(-s.avg_loss*1000).toLocaleString()}円）。過去8年の${s.n.toLocaleString()}回（スプレッドが開く6〜8時台を除く）${v.st==='even'?'・<b>誤差の範囲＝勝てるとは言えません</b>':v.st==='lose'?'・<b>負けが確定している場面です</b>':'・<b>誤差を引いてもプラス</b>'}</div>`
     +((v.why||[]).length?`<div class="ev-why">${v.why.map(x=>`<span class="${x[0]==='○'?'g':'x'}">${escHtml(x)}</span>`).join('')}</div>`:'')+'</div>';}
 function confluence(pair,st,mode){const _m=mode||(S&&S.mode)||'swing';const _e0=evidenceOf(pair,_m);if(_e0)return _e0;const W=confW(_m);let got=0;let total=0;for(const k in W)total+=W[k];const det=[];
   const add=(w,ok,lab)=>{if(ok===true){got+=w;det.push(lab+'✓');}else if(typeof ok==='number'&&ok>0){got+=w*ok;det.push(lab+(ok>=1?'✓':'△'));}else if(ok===false||ok===0){det.push(lab+'✗');}else{det.push(lab+'—');}};
@@ -2843,7 +2843,7 @@ function renderSubSignals(){
     rows.push({mode:p[1], sym:p[2], v:v});
   });
   if(!rows.length){ el.innerHTML=''; return; }
-  var rank={'🟢 エントリーOK':0,'🟢 根拠あり':0,'🟡 保留・検討':1,'🟡 五分五分':1,'🔴 見送り':2};
+  var rank={'🟢 エントリーOK':0,'🟢 根拠あり':0,'🟡 有望・未確定':0.5,'🟡 保留・検討':1,'🟡 五分五分':1,'🔴 見送り':2};
   rows.sort(function(a,b){ return (rank[a.v.mark]==null?3:rank[a.v.mark])-(rank[b.v.mark]==null?3:rank[b.v.mark]); });
   var hhmm=function(t){ return new Date(t).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false}).slice(0,5); };
   el.innerHTML='<div class="card" style="margin-bottom:10px">'
@@ -4072,7 +4072,7 @@ async function liveSignals(){
           // ★LINE送信条件: 総合判定がLIVE_NOTIFY_MIN_PCT%以上 かつ 上位足が一致（MTF情報が無い時は通す）
           const _agree=mtfAgree(pair);
           const _mtfOK=(!LIVE_NOTIFY_NEED_MTF)||(_agree===null)||(_agree===true);
-          const _scoreOK=cf.evi?cf.evi.st==='win':cf.pct>=LIVE_NOTIFY_MIN_PCT;   // 根拠がある時は🟢だけLINEへ（サーバーと同じ）
+          const _scoreOK=cf.evi?!!(cf.evi.line||cf.evi.st==='win'):cf.pct>=LIVE_NOTIFY_MIN_PCT;   // 送るかはサーバーの決めたとおり
           const _modeBlock=liveNotifyBlock(MODE0);
           if(_modeBlock){
             // 運用していないモードの合図をLINEへ流さない。気づけるよう画面には出す。

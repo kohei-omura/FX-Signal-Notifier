@@ -14,6 +14,7 @@ import datetime
 import entry_study as E
 
 MARK = {"win": "🟢 根拠あり", "even": "🟡 五分五分", "lose": "🔴 見送り"}
+HOPE = "🟡 有望・未確定"                  # 一番良い評価で平均もプラスだが、95%区間が0をまたぐ
 RISK_YEN = 1000                         # 「100回なら合計いくら」を出す時の、1回の損切り額
 
 
@@ -26,11 +27,14 @@ def _state(s):
 def table(bt):
     """backtest.json から、画面と通知で使う小さな表を作る。"""
     out = {}
-    for m, r in ((bt or {}).get("entry_study") or {}).get("modes", {}).items():
+    es = (bt or {}).get("entry_study") or {}
+    fix = es.get("without_early") or {}         # 6〜8時台を除いた実績。本番はスプレッドが開いて見送るので、こちらが取れる成績
+    for m, r in es.get("modes", {}).items():
+        o = {g: v["in"] for g, v in (fix.get(m) or {}).items()}
         slim = lambda s: {k: s.get(k) for k in ("n", "winrate", "avg_r", "ci_lo", "ci_hi", "avg_win", "avg_loss")} | {"st": _state(s)}
-        t = {"usable": bool(r.get("usable")), "all": slim(r["all_check"]), "why": [E.LABEL[f] for f in r.get("chosen") or []]}
+        t = {"usable": bool(r.get("usable")), "all": slim(o.get("all") or r["all_check"]), "why": [E.LABEL[f] for f in r.get("chosen") or []]}
         if t["usable"]:
-            t["g"] = {g: slim(s) for g, s in r["check"]["grades"].items()}
+            t["g"] = {g: slim(o.get(g) or s) for g, s in r["check"]["grades"].items()}
             t["model"] = {k: r["model"][k] for k in ("intercept", "coef", "lo", "hi", "mu", "sd", "cut_a", "cut_b", "deciles")}
         out[m] = t
     return out
@@ -109,7 +113,10 @@ def judge(tab, mode, x, d):
     g = "A" if pred >= t["model"]["cut_a"] else "B" if pred >= t["model"]["cut_b"] else "C"
     p = points(t["model"], pred)
     p = max(p, 80) if g == "A" else min(max(p, 50), 79) if g == "B" else min(p, 49)
-    return {"pts": p, "g": g, "st": t["g"][g]["st"], "why": why(parts, x, d)}
+    s = t["g"][g]; hope = g == "A" and s["st"] == "even" and s["avg_r"] > 0
+    # line: LINEにも送るか。勝ちが確かな物と、上位足フォローの一番良い評価（未確定だが、ほかの場面との差ははっきりしている）
+    return {"pts": p, "g": g, "st": s["st"], "why": why(parts, x, d), "mark": HOPE if hope else MARK[s["st"]],
+            "line": s["st"] == "win" or (hope and mode == "mtf")}
 
 
 def why(parts, x, d):
@@ -150,7 +157,7 @@ def text(tab, mode, ev):
     if not ev:
         return ""
     s = stats_of(tab, mode, ev); w = round(s["winrate"]); y = round(s["avg_r"] * 100 * RISK_YEN / 100) * 100
-    head = f"  🎯 {MARK[ev['st']]}" + (f"（{ev['pts']}点/100点）" if ev.get("pts") is not None else "（このモードは点数で見分けられません）")
+    head = f"  🎯 {ev.get('mark') or MARK[ev['st']]}" + (f"（{ev['pts']}点/100点）" if ev.get("pts") is not None else "（このモードは点数で見分けられません）")
     body = (f"\n  📚 同じ評価の過去8年 {s['n']:,}回：100回なら 勝ち{w}・負け{100 - w}、"
             f"1回の損切り{RISK_YEN:,}円で合計 {y:+,}円"
             + f"（勝ち平均{s['avg_win'] * RISK_YEN:+,.0f}円・負け平均{s['avg_loss'] * RISK_YEN:+,.0f}円）" + ("（誤差の範囲）" if ev["st"] == "even" else ""))

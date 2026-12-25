@@ -2120,7 +2120,9 @@ def sub_modes():
 # ===== エントリーの根拠（2026-12-22。engine/evidence.py） =====
 # 以前の総合スコアは、実際の取引258件でも1年検証でも、高いほど儲かる関係が無かった。
 # 23年（15年で選び8年で答え合わせ）で合格した指標だけの点数に置き換えた。
-#   🟢根拠あり … LINEとメール / 🟡五分五分 … メールだけ / 🔴見送り … 送らない（画面には出す）
+#   🟢根拠あり・上位足フォローの80点以上 … LINEとメール / 🟡五分五分 … メールだけ / 🔴見送り … 送らない（画面には出す）
+# 2026-12-26 訂正: 80点以上を「根拠あり」としたのは、本番では見送る早朝(6〜8時台)の取引を数えていたため。
+#   除くと +0.065R（95%区間 -0.018〜+0.147）で、まだ勝ちとは言えない → 「有望・未確定」
 _EVI_TAB = None            # この回で使う表（main が入れる）
 _EVI = {}                  # この回の 通貨→{モード:{buy,sell}}
 _PREV_EVI = {}             # 前回の 通貨→判定（合図が続いている間に🟢へ上がったかを見る）
@@ -2149,9 +2151,13 @@ def evidence_text(mode, ev):
     return evidence.text(_EVI_TAB, mode, ev)
 
 
+def to_line(ev):
+    return bool(ev.get("line", ev.get("st") == "win"))
+
+
 def entry_to_line(text):
-    """エントリーの合図をLINEにも送るか。根拠の表がある時は🟢だけ（表が無い時は以前どおり送る）。"""
-    return _ENTRY_ST.get(text) in (None, "win")
+    """エントリーの合図をLINEにも送るか。根拠の表がある時は evidence.py が line とした物だけ（表が無い時は以前どおり送る）。"""
+    return _ENTRY_ST.get(text) in (None, True)
 
 
 def sub_mode_signals(data, subs=None):
@@ -2233,7 +2239,7 @@ def sub_mode_signals(data, subs=None):
                     f"（別モードの物差しで監視すると利確/損切りの判断がずれます）"
                     + ("" if ev else hist5_line(m, sym) + hist5_session_line(m)) + intervention_line(sig))
                 if ev:
-                    _ENTRY_ST[out[-1]] = ev["st"]
+                    _ENTRY_ST[out[-1]] = to_line(ev)
                 events.append((sig, sym))
     # 合図が消えた組み合わせも「消えた」と記録する（次に出た時は新規扱いになる）
     try:
@@ -4321,8 +4327,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
             mark_seen(MODE, sym, sig)
         # 合図が続いている間に根拠が🟢へ上がった時も知らせる（🔴で送らなかった合図を取りこぼさない）
         ev = evidence_of(sym, MODE, sig) if sig else None
-        raised = bool(ev and ev["st"] == "win" and sig == (prev_signals or {}).get(sym)
-                      and _PREV_EVI.get(sym) in ("even", "lose"))
+        raised = bool(ev and to_line(ev) and sig == (prev_signals or {}).get(sym)
+                      and _PREV_EVI.get(sym) is False)
         if market_open and sig and entry and (raised or (sig != (prev_signals or {}).get(sym) and rearmed)):
             rtxt = " / ".join(sc["reasons"])
             arrow = "以下" if sig == "買い" else "以上"
@@ -4386,7 +4392,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                           + mtf_txt + (stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE) if not ev else "")
                           + intervention_line(sig))
             if ev:
-                _ENTRY_ST[notify[-1]] = ev["st"]
+                _ENTRY_ST[notify[-1]] = to_line(ev)
             sig_events.append((sig, sym))
 
     open_pos, closed_pos = [], []
@@ -4966,7 +4972,7 @@ def main():
     for x in (read_json(STATUS_FILE) or {}).get("pairs") or []:
         e = ((x.get("evi") or {}).get(MODE) or {}).get("buy" if x.get("signal") == "買い" else "sell")
         if x.get("signal") and e:
-            _PREV_EVI[x.get("symbol")] = e.get("st")
+            _PREV_EVI[x.get("symbol")] = to_line(e)
     try:
         _EVI_TAB = load_evidence()
     except Exception as e:

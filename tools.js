@@ -2130,21 +2130,20 @@ function _markBar(wr,be){
     '<span style="display:block;height:100%;width:'+w.toFixed(1)+'%;border-radius:5px;background:'+(ok?'var(--up)':'var(--down)')+';opacity:.85"></span>'+
     line+'</div>';
 }
-var EVI_NAME={win:'🟢 根拠あり',even:'🟡 五分五分',lose:'🔴 見送り'};
 function renderEdgeTables(t){
   var byh={}, bys={}, bysc={};
   t.forEach(function(x){
     var od=_tOpen(x); var h=_tHour(od);
     if(h!=null){ var hk=(h<10?'0':'')+h+'時台'; (byh[hk]=byh[hk]||[]).push(x);
       var sk=_tSess(h); if(sk)(bys[sk]=bys[sk]||[]).push(x); }
-    var sb=x.evi&&EVI_NAME[x.evi.st]; if(sb)(bysc[sb]=bysc[sb]||[]).push(x);
+    var sb=x.evi&&(x.evi.g==='A'?'80点以上':x.evi.g==='B'?'50〜79点':x.evi.g==='C'?'50点未満':'点数なし'); if(sb)(bysc[sb]=bysc[sb]||[]).push(x);
   });
   var sorted={}; Object.keys(byh).sort().forEach(function(k){sorted[k]=byh[k];});
   var e1=document.querySelector('#byhour tbody'); if(e1) e1.innerHTML=_grpRows(sorted);
   var ordS={'東京':1,'ロンドン':2,'ニューヨーク':3,'オセアニア':4}, ss={};
   Object.keys(bys).sort(function(a,b){return (ordS[a]||9)-(ordS[b]||9);}).forEach(function(k){ss[k]=bys[k];});
   var e2=document.querySelector('#bysession tbody'); if(e2) e2.innerHTML=_grpRows(ss);
-  var ordB={'🟢 根拠あり':1,'🟡 五分五分':2,'🔴 見送り':3}, sb2={};
+  var ordB={'80点以上':1,'50〜79点':2,'50点未満':3,'点数なし':4}, sb2={};
   Object.keys(bysc).sort(function(a,b){return (ordB[a]||9)-(ordB[b]||9);}).forEach(function(k){sb2[k]=bysc[k];});
   var e3=document.querySelector('#byscore tbody');
   if(e3) e3.innerHTML=Object.keys(bysc).length?_grpRows(sb2)
