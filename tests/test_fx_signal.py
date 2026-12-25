@@ -9205,5 +9205,70 @@ class SwingStudyTest(RunTestCase):
         X2 = r.normal(size=(n, k)); g = self.W.judge((t, Y(X), X), P, (t, Y(X2), X2), h)
         self.assertTrue(g["ridge"]["winning"]); self.assertIsNotNone(g["use"])
 
+
+class SimpleBacktestTest(RunTestCase):
+    """かんたんバックテスト（engine/simple_backtest.py）。"""
+
+    def setUp(self):
+        super().setUp()
+        import simple_backtest as B
+        self.B = B
+
+    def _tr(self, rs, **kw):
+        return [dict({"t": i, "R": r, "時間帯": "東京(9-15)", "時刻": "09時台", "曜日": "月曜", "売買": "買い", "通貨": "USD/JPY", "勢い": "ADX20未満",
+                      "根拠": "点数なし", "コスト": "コスト軽い"}, **{k: v[i] for k, v in kw.items()}) for i, r in enumerate(rs)]
+
+    def test_numbers_by_hand(self):
+        s = self.B.stats(self._tr([1.0, -1.0, 2.0, -1.0, -1.0, -0.5, 1.5]))
+        self.assertEqual((s["n"], s["streak"]), (7, 3))
+        self.assertAlmostEqual(s["win"], 3 / 7 * 100); self.assertAlmostEqual(s["pf"], 4.5 / 3.5)
+        self.assertAlmostEqual(s["total"], 1.0); self.assertAlmostEqual(s["dd"], 2.5)      # 山2.0 → 谷-0.5
+        self.assertIsNone(self.B.stats(self._tr([1.0, 0.5]))["pf"], "負けが無い時に割り算で落ちる"); self.assertEqual(self.B.stats([])["n"], 0)
+
+    def test_finds_the_worst_condition(self):
+        n = 400; ny = [i % 4 == 0 for i in range(n)]
+        rs = [(-0.8 if b else 0.3) + (0.2 if i % 3 else -0.2) for i, b in enumerate(ny)]
+        tr = self._tr(rs, 時間帯=["NY(21-6)" if b else "東京(9-15)" for b in ny], 売買=["買い" if (i // 4) % 2 else "売り" for i in range(n)])
+        c = self.B.conditions(tr, 30)
+        self.assertEqual(c[0]["name"], "NY(21-6)"); self.assertTrue(c[0]["sure"] and c[0]["both"])
+        a = types.SimpleNamespace(risk_yen=1000, mode="mtf", symbols=["USD_JPY"], slip=0, min_n=30)
+        text = self.B.report(tr, a, "a", "b")
+        self.assertIn("→ **NY(21-6)**: 100回", text); self.assertIn("プロフィットファクター", text); self.assertIn("時間帯別の損益", text)
+        self.assertIn("取引がありません", self.B.report([], a, "a", "b"))
+
+    def test_uses_the_app_rules_and_restores_state(self):
+        """合図の時刻と数が、アプリの検証(compute_signal_stats)と同じ。降り方は根拠Aなら保有、ほかは売却。終わったら設定を元に戻す。"""
+        r = random.Random(8); now = int(time.time() * 1000) // 900000 * 900000; px = 150.0; days = {}
+        for t in range(now - 100 * 86400000, now, 900000):
+            d = datetime.datetime.fromtimestamp(t / 1000, F.JST)
+            if not F.fx_closed(d):
+                px += r.gauss(0, 0.06); days.setdefault(d.strftime("%Y%m%d"), []).append([t, px + 0.04, px - 0.04, px])
+        asked = []
+        src = self.B.Gmo(cache=os.path.join(self.dir, "c"), get=lambda s, k: asked.append(k) or days.get(k, []), gap=0)
+        today = datetime.datetime.now(F.JST).date(); start = today - datetime.timedelta(days=60)
+        src.load("USD_JPY", today - datetime.timedelta(days=100), today); first = len(asked)
+        src.load("USD_JPY", today - datetime.timedelta(days=100), today)
+        self.assertLessEqual(len(asked) - first, 2, "貯めた日を取り直している")
+        h1 = src.klines_day("USD_JPY", (today - datetime.timedelta(days=7)).strftime("%Y%m%d"), "1hour")
+        self.assertTrue(all(t % 3600000 == 0 and v[0] >= v[2] >= v[1] for t, v in h1.items()))
+        with open(os.path.join(ROOT, "data", "backtest.json"), encoding="utf-8") as f:
+            import evidence
+            tab = evidence.table(json.load(f))
+        F.load_evidence = lambda: tab
+        before = (F.klines_day, F.MODE, F.P, F.ENTRY_SINK); seen = []
+        real = F._simulate_exit_policies
+        self.addCleanup(setattr, F, "_simulate_exit_policies", real)
+        F._simulate_exit_policies = lambda *a, **k: (seen.append(real(*a, **k)) or seen[-1])
+        for mode in ("mtf", "day"):
+            seen.clear(); tr = self.B.run(src, ["USD_JPY"], mode, start)
+            self.assertGreater(len(tr), 3); self.assertGreaterEqual(tr[0]["t"], datetime.datetime.combine(start, datetime.time(), F.JST).timestamp() * 1000)
+            if mode == "mtf":
+                for x, sim in zip(tr[::-1], [q for q in seen if "advice" in q and "advice_watch" in q][::-1]):
+                    raw = sim["advice" if x["根拠"] == "点数80以上" else "advice_watch"]
+                    self.assertAlmostEqual(x["R"], raw - F.SPREAD_PIPS["USD_JPY"] / x["SL幅"], delta=0.002)
+            hi = self.B.run(src, ["USD_JPY"], mode, start, slip=1.0)
+            self.assertLess(sum(x["R"] for x in hi), sum(x["R"] for x in tr))
+        self.assertEqual((F.klines_day, F.MODE, F.P, F.ENTRY_SINK), before, "実行後に本番の設定が書き換わったまま")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

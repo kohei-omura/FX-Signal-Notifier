@@ -1,0 +1,56 @@
+name: かんたんバックテスト（直近1〜2年）
+
+# スマホからも動かせる。GitHub の Actions → この名前 → Run workflow。結果は実行ページの「Summary」に表で出る。
+# アプリの判定・通知・データは何も変えない（読むだけ）。
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: '通貨（USD_JPY,GBP_JPY のように。all で4通貨）'
+        default: 'USD_JPY'
+      mode:
+        description: 'モード（mtf=上位足フォロー）'
+        type: choice
+        options: [mtf, day, swing]
+        default: mtf
+      years:
+        description: '何年分（2まで）'
+        default: '2'
+      slip:
+        description: '1回ごとに足すコスト（pips）'
+        default: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: .gmo_cache
+          key: gmo15-v1-${{ github.run_id }}
+          restore-keys: gmo15-v1-
+      - env:
+          SYMBOLS: ${{ inputs.symbols }}
+          MODE_IN: ${{ inputs.mode }}
+          YEARS: ${{ inputs.years }}
+          SLIP: ${{ inputs.slip }}
+        run: |
+          python engine/simple_backtest.py --symbols "$SYMBOLS" --mode "$MODE_IN" --years "$YEARS" --slip "$SLIP" --csv trades.csv --md report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest-result
+          path: |
+            trades.csv
+            report.md
+          retention-days: 30
