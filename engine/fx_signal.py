@@ -2222,6 +2222,10 @@ def sub_mode_signals(data, subs=None):
                 if ev and ev["st"] == "lose":          # 過去8年で負けが確定している場面は送らない
                     print(f"[INFO] 参考 {m} {sym} {sig}: 根拠の判定が🔴見送りのため送らない（{ev.get('pts')}点）")
                     continue
+                bias_b = yen_bias(side, sc["sl_pips"], sc["price"], held=side_risk_yen(data))
+                if bias_b and bias_b["full"]:
+                    print(f"[INFO] 参考 {m} {sym} {sig}: {bias_skip_reason(bias_b)}")
+                    continue
                 tp = sc["price"] + d * sc["tp_pips"] * PIP_SIZE
                 sl = sc["price"] - d * sc["sl_pips"] * PIP_SIZE
                 out.append(
@@ -2237,7 +2241,7 @@ def sub_mode_signals(data, subs=None):
                     f"  📍{sc['price']:.3f}で建てた場合のOCO → TP {tp:.3f} / SL {sl:.3f}\n"
                     f"  ▶登録するときは必ずモードを「{MODE_LABEL.get(m, m)}」にしてください"
                     f"（別モードの物差しで監視すると利確/損切りの判断がずれます）"
-                    + ("" if ev else hist5_line(m, sym) + hist5_session_line(m)) + intervention_line(sig))
+                    + ("" if ev else hist5_line(m, sym) + hist5_session_line(m)) + bias_text(bias_b) + intervention_line(sig))
                 if ev:
                     _ENTRY_ST[out[-1]] = to_line(ev)
                 events.append((sig, sym))
@@ -3996,7 +4000,8 @@ def oversize_message(p, info, side, mode, equity):
 # ロットと証拠金の決まりは data/risk_rules.json が正本（画面の index.html も同じファイルを読む）。
 # 2026-12-12 の追証（25倍いっぱい・維持率98.7%）を受けて、「最大」は実効レバレッジ eff_lev_cap 倍までに下げた
 RISK_RULES_DEFAULT = {"leverage": 25, "eff_lev_cap": 15, "margin_warn_pct": 150, "margin_alert_pct": 120,
-                      "gotobi_risk_pct": 2, "risk_choices": [1, 2, 3, 5], "lot_step": 1000}
+                      "gotobi_risk_pct": 2, "risk_choices": [1, 2, 3, 5], "lot_step": 1000,
+                      "yen_cap_pct": 3, "yen_cap_choices": [2, 3, 5]}
 
 
 def load_risk_rules():
@@ -4028,6 +4033,96 @@ def lot_cap(stop_pips, risk_pct, equity, price, used_need_yen=0.0, value_yen=Non
     by_risk = by_lev if not stop_pips or stop_pips <= 0 else \
         max(0, int(equity * risk_pct / 100 / (stop_pips * PIP_SIZE) // step * step))
     return {"units": min(by_risk, by_lev), "by_risk": by_risk, "by_lev": by_lev}
+
+
+# ===== 円の偏り（同じ向きの建玉の合計リスク） =====
+# 4ペアはすべて対円。買いは4つとも「円売り」、売りは4つとも「円買い」で、直近2年(2024-12〜2026-12)の相関は平均0.69、
+# 4つ持っても分散は実質1.3個ぶん。円高が最もきつい日（下位5%・26日）の92%で4つとも同時に下げた。
+# そこで QuantConnect LEAN の MaximumSectorExposureRiskManagementModel（業種ごとに保有＋新規を合計し、上限を超えたら数量を縮める）
+# の「業種」を「円の向き」に置き換えて使う。危ない日に一緒に負けるので、相関で割り引かず損切り額をそのまま足す。
+YEN_SIDE = {"long": "円売り", "short": "円買い"}
+_HELD_RISK = {"long": 0.0, "short": 0.0}       # この回の保有中のリスク（五十日の建玉を除く。五十日のロットを出すのに使う）
+
+
+def side_risk_yen(data, skip_gotobi=False):
+    """保有中の損切り額（円）を向きごとに合計する。{"long": 円売り, "short": 円買い}"""
+    out = {"long": 0.0, "short": 0.0}
+    for p in (data or {}).get("positions", []):
+        if p.get("status", "open") != "open" or (skip_gotobi and p.get("strategy") == "gotobi"):
+            continue
+        out["short" if p.get("side") == "short" else "long"] += max(0.0, position_risk_yen(p))
+    return out
+
+
+def bias_room(equity, held_same, held_all, cap_pct, total_pct):
+    """新しい建玉の損切り額に使ってよい残り（円）。保有が無ければ None＝この制限はかけない（画面の biasRoom() と同じ式）。"""
+    if not equity or equity <= 0 or held_all <= 0:
+        return None
+    room = equity * total_pct / 100 - held_all
+    if held_same > 0:
+        room = min(room, equity * cap_pct / 100 - held_same)
+    return max(0.0, room)
+
+
+def fit_units(units, stop_pips, room_yen, step=1000):
+    """損切り額が room_yen に収まるまで数量を減らす（LEAN と同じく、超えた分だけ縮める）。画面の fitUnits() と同じ式。"""
+    if room_yen is None or not stop_pips or stop_pips <= 0:
+        return units
+    return min(units, max(0, int(room_yen / (stop_pips * PIP_SIZE) // step * step)))
+
+
+def _account_num(key):
+    try:
+        return float((read_json(data_path("account.json")) or {}).get(key) or 0)
+    except Exception:
+        return 0.0
+
+
+def yen_cap_pct():
+    """同じ向きの合計リスクの上限（資金の%）。画面で選んだ値（data/account.json）が無ければ risk_rules の既定。"""
+    v = _account_num("yen_cap_pct")
+    return v if v in [float(x) for x in RISK_RULES["yen_cap_choices"]] else float(RISK_RULES["yen_cap_pct"])
+
+
+def entry_risk_pct():
+    """ふだんの1回のリスク（資金の%）。画面の「リスク」の値。まだ届いていなければ画面の既定と同じ1%。"""
+    v = _account_num("risk_pct")
+    return v if 0 < v <= 10 else 1.0
+
+
+def yen_bias(side, sl_pips, price=None, held=None, equity=None, risk_pct=None):
+    """この向きに新しく建てる時の偏りの判定。保有が無い・資金が無い時は None。
+       {name, held, cap, room, units(調整後), alone(調整前), full(1,000通貨も入らない), by}"""
+    held = _HELD_RISK if held is None else held
+    eq = account_jpy() if equity is None else equity
+    cap_pct = yen_cap_pct(); same, total = held[side], held["long"] + held["short"]
+    room = bias_room(eq, same, total, cap_pct, RISK_CAP_PCT)
+    if room is None:
+        return None
+    need, value = (_MARGIN["need_yen"], _MARGIN["value_yen"]) if _MARGIN else (_CARRY["need"], eq + _CARRY["pnl"])
+    alone = lot_cap(sl_pips, risk_pct or entry_risk_pct(), eq, price, used_need_yen=need, value_yen=value)["units"] if price else 0
+    by_same = same > 0 and eq * cap_pct / 100 - same <= eq * RISK_CAP_PCT / 100 - total
+    return {"name": YEN_SIDE[side], "held": round(same if by_same else total), "cap": round(eq * (cap_pct if by_same else RISK_CAP_PCT) / 100),
+            "cap_pct": cap_pct if by_same else RISK_CAP_PCT, "by": "side" if by_same else "total", "room": round(room),
+            "units": fit_units(alone, sl_pips, room, RISK_RULES["lot_step"]), "alone": alone,
+            "full": fit_units(RISK_RULES["lot_step"], sl_pips, room, RISK_RULES["lot_step"]) <= 0}
+
+
+def bias_label(b):
+    return b["name"] + "の合計リスク" if b["by"] == "side" else "全部の建玉の合計リスク"
+
+
+def bias_skip_reason(b):
+    return f"{bias_label(b)}が上限のため見送り（保有中{b['held']:,}円／上限{b['cap']:,}円）"
+
+
+def bias_text(b):
+    """エントリーの合図に添える1行。保有が無ければ空。"""
+    if not b:
+        return ""
+    lot = (f"ロットは{b['units']:,}通貨まで（単独なら{b['alone']:,}通貨）" if 0 < b["units"] < b["alone"]
+           else f"ロットの目安 {b['units']:,}通貨" if b["units"] else "証拠金の空きが無いため見送り")
+    return (f"\n  ⚖️{bias_label(b)}: 保有中{b['held']:,}円＋新規を、資金の{b['cap_pct']:g}%＝{b['cap']:,}円以内に → {lot}")
 
 
 def gotobi_risk_pct():
@@ -4211,6 +4306,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     _INTV = intervention_status() if market_open else None
     held = held_directions(data) if BLOCK_DUPLICATE else set()
     risk_now = open_risk_yen(data)
+    side_risk = side_risk_yen(data)
     _eq = account_jpy()
     risk_cap = _eq * RISK_CAP_PCT / 100 if _eq > 0 else 0
     risk_full = bool(risk_cap and risk_now >= risk_cap)
@@ -4259,6 +4355,13 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                 sig = None; skip_reason = "同じ通貨を逆方向で保有中（両建てを回避）"
         if sig and risk_full:
             sig = None; skip_reason = "合計リスクが上限のため見送り"
+        # 同じ向き（円売り同士・円買い同士）に偏る時。1,000通貨も入らなければ見送り、入るなら通知に調整後のロットを添える
+        bias_b = None
+        if sig:
+            bias_b = yen_bias("long" if sig == "買い" else "short", sc["sl_pips"],
+                              (ticker.get(sym) or {}).get("bid"), held=side_risk, equity=_eq)
+            if bias_b and bias_b["full"]:
+                sig = None; skip_reason = bias_skip_reason(bias_b)
         # スプレッドが1R(SL幅)を食い過ぎている場面は、検証した条件の外にある。
         # 実測で6〜8時台と23時台は普段の10倍近くまで開く。
         spw = spread_state(sym, ticker)
@@ -4390,7 +4493,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                           f"   ・現在値が {entry['entry_limit']} {arrow}なら可"
                           f"（+{entry['maxchase_pips']}pipsまで追い、超過は見送り）"
                           + mtf_txt + (stat_txt + hist5_line(MODE, sym) + hist5_session_line(MODE) if not ev else "")
-                          + intervention_line(sig))
+                          + bias_text(bias_b) + intervention_line(sig))
             if ev:
                 _ENTRY_ST[notify[-1]] = to_line(ev)
             sig_events.append((sig, sym))
@@ -4436,7 +4539,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     status = {
         "risk": {"open_yen": round(risk_now), "cap_yen": round(risk_cap),
                  "pct": round(risk_now/risk_cap*100) if risk_cap else None,
-                 "full": risk_full},
+                 "full": risk_full, "long_yen": round(side_risk["long"]), "short_yen": round(side_risk["short"]),
+                 "side_cap_yen": round(_eq * yen_cap_pct() / 100), "side_cap_pct": yen_cap_pct()},
         "generated_at": datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST"),
         "market_open": market_open, "mode": MODE, "blackout": any_blackout,
         "weights": {"tech": TECH_W, "fund": FUND_W},
@@ -4868,7 +4972,9 @@ def gotobi_plan(ticker, alone=False):
     used, value = (0.0, eq) if alone else ((ms["need_yen"], ms["value_yen"]) if other
                                            else (_CARRY["need"], eq + _CARRY["pnl"]))
     cap = lot_cap(stop, risk_pct, eq, float(ask), used_need_yen=used, value_yen=value) if (eq and ask) else {"units": 0}
-    units = cap["units"]
+    # ほかの建玉と同じ向き（円売り）に偏る分は、ロットを縮める。先の日付の目安では引かない
+    room = None if alone else bias_room(eq, _HELD_RISK["long"], sum(_HELD_RISK.values()), yen_cap_pct(), RISK_CAP_PCT)
+    units = fit_units(cap["units"], stop, room, RISK_RULES["lot_step"])
     v = next((x for x in (bt.get("gotobi_risk") or {}).get("variants") or [] if x.get("stop") == pick.get("stop")), {})
     avg = (((v.get("judge") or {}).get("all") or {}).get("avg_pips")
            or ((bt.get("gotobi") or {}).get("all") or {}).get("avg_pips"))
@@ -4879,6 +4985,7 @@ def gotobi_plan(ticker, alone=False):
             "tp_now": round(float(ask) + float(tp) * PIP_SIZE, 3) if (ask and tp) else None,
             "max_loss_yen": round(stop * PIP_SIZE * units), "avg_pips": avg, "risk_pct": risk_pct,
             "by_lev": cap.get("by_lev"), "alone": bool(alone and (other or _CARRY["n"])), "eff_lev_cap": RISK_RULES["eff_lev_cap"],
+            "bias": {"held": round(_HELD_RISK["long"]), "alone": cap["units"], "cap_pct": yen_cap_pct()} if units < cap["units"] else None,
             "winrate": oco.get("winrate")}
 
 
@@ -4886,6 +4993,10 @@ def gotobi_open_message(pl):
     pct = f"（資金の{pl['max_loss_yen'] / pl['equity'] * 100:.1f}%）" if pl.get("equity") else ""
     if pl.get("units"):
         lot = f"{pl['units']:,}通貨"
+        if pl.get("bias"):
+            lot += f"（ほかの建玉と合わせた損切り額を上限に収めるため、{pl['bias']['alone']:,}通貨から減らしています）"
+    elif pl.get("bias"):
+        lot = "は見送り（ほかの建玉と合わせた損切り額が上限いっぱい。減らしてから）"
     elif pl.get("equity") and pl.get("ask"):
         lot = f"は見送り（今の建玉で資金の{pl.get('eff_lev_cap', RISK_RULES['eff_lev_cap'])}倍の枠がいっぱい。減らしてから）"
     else:
@@ -4967,7 +5078,8 @@ def main():
             record_quotes(ticker)
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
-    global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY, _EVI_TAB
+    global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY, _EVI_TAB, _HELD_RISK
+    _HELD_RISK = side_risk_yen(data, skip_gotobi=True)
     _EVI.clear(); _ENTRY_ST.clear(); _PREV_EVI.clear()
     for x in (read_json(STATUS_FILE) or {}).get("pairs") or []:
         e = ((x.get("evi") or {}).get(MODE) or {}).get("buy" if x.get("signal") == "買い" else "sell")

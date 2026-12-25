@@ -88,6 +88,13 @@
   .fxc-n{font-size:12px;line-height:1.7;margin-top:6px;min-height:122px}
   .fxc-v{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px}.fxc-v b{font-family:var(--mono)}.fxc-v .e{color:var(--gold)}
   .fxc-s{opacity:.62;font-size:11px;line-height:1.55;margin-top:2px}
+  .yb{margin-top:9px;font-size:12px}
+  .yb-r{display:grid;grid-template-columns:104px 1fr auto;gap:8px;align-items:center;margin-top:4px}
+  .yb-r small{opacity:.65;font-size:10.5px}.yb-r i{height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+  .yb-r s{display:block;height:100%}.yb-r b{font-family:var(--mono);font-size:11.5px;font-weight:500}
+  .yb-w{color:var(--down);font-weight:700;margin-top:3px}
+  .yb-s{display:inline-block;margin-top:8px;font-size:12px}.yb-s select{font-size:12px}
+  .yb-n{font-size:11px;opacity:.65;line-height:1.6;margin-top:5px}
   .rsibar{position:relative;height:6px;border-radius:6px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
   .rsibar i{position:absolute;top:-1px;width:2px;height:8px;background:var(--ink);border-radius:2px}
   .rsibar .zoneL{position:absolute;left:0;top:0;bottom:0;width:30%;background:rgba(74,222,155,.10)}
@@ -647,14 +654,14 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
     </div>
     <div id="lotprev" class="lotprev" aria-live="polite"></div>
     <div class="fld"><label>利確/損切りの決め方</label>
-      <select id="f_mode" onchange="document.getElementById('pipsRow').classList.toggle('hide', this.value!=='manual')">
+      <select id="f_mode" onchange="document.getElementById('pipsRow').classList.toggle('hide', this.value!=='manual');lotPreview()">
         <option value="auto">ATRで自動推奨（おすすめ）</option>
         <option value="manual">pipsを自分で指定</option>
         <option value="gotobi">🗓 五十日（OCOは五十日の決まり・9:55決済）</option>
       </select></div>
     <div class="two hide" id="pipsRow">
       <div class="fld"><label>利確 pips</label><input class="inp" id="f_tp" inputmode="decimal" placeholder="例 15"></div>
-      <div class="fld"><label>損切り pips</label><input class="inp" id="f_sl" inputmode="decimal" placeholder="例 10"></div>
+      <div class="fld"><label>損切り pips</label><input class="inp" id="f_sl" oninput="lotPreview()" inputmode="decimal" placeholder="例 10"></div>
     </div>
     <button class="btn" onclick="addPos()">この内容で追加</button>
     <div class="note">追加するとGitHubの positions.json に保存され、約1分で全画面に反映されます。</div>
@@ -1075,6 +1082,11 @@ async function addPos(){if(POS_BUSY){toast('保存中です。少し待ってく
     +'今の上限は '+_lc.max.toLocaleString()+'通貨（資金の'+RISK_RULES.eff_lev_cap+'倍）で、'+(lot-_lc.max).toLocaleString()+'通貨多いです。\n'
     +'維持率100%を切るとNYクローズ（朝6〜7時）の判定で追証、50%でロスカット。\n\n'
     +'まだ注文していない → キャンセルして数量を減らす\nもう約定した → OK で登録し、夜までに減らす')){toast('追加をやめました');return;}
+  const _fb=formBias();if(_fb&&_lc)_fb.max=Math.min(_fb.max,_lc.max);
+  if(_fb&&_fb.over&&!confirm('⚖️ '+_fb.name+'が上限を超えます\n\n'
+    +'保有中 '+Math.round(_fb.held).toLocaleString()+'円 ＋ この建玉 '+Math.round(_fb.add).toLocaleString()+'円 ＝ '+Math.round(_fb.sum).toLocaleString()+'円（上限 '+Math.round(_fb.cap).toLocaleString()+'円＝資金の'+_fb.pct+'%）。\n'
+    +(_fb.max?'上限に収まるのは '+_fb.max.toLocaleString()+'通貨までです。':'新しく建てる余裕はありません。')+'\n4ペアは円と一緒に動くため、まとめて損切りになりやすい形です。\n\n'
+    +'まだ注文していない → キャンセルして減らす\nもう約定した → OK で登録')){toast('追加をやめました');return;}
   POS_BUSY=true;
   try{toast('保存中…');const{data,sha}=await ghGet(c);data.positions=data.positions||[];data.positions.push(pos);
     /* [skip ci] を付けない。ワークフローは data/positions.json の push で
@@ -1988,7 +2000,7 @@ function renderGotobi(){
     ?('OCO：指値（利確）買値＋'+escHtml(String(p.tp))+'pips'+(p.tp_now?'（今なら '+f3(p.tp_now)+'）':'')
       +'／逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''))
     :('逆指値（損切り）買値−'+escHtml(String(p.stop||30))+'pips'+(p.sl_now?'（今なら '+f3(p.sl_now)+'）':''));
-  const lotTxt=p=>p.units?(Number(p.units).toLocaleString()+'通貨'):(p.equity&&p.ask?'今の建玉で資金の'+(p.eff_lev_cap||15)+'倍の枠がいっぱい（見送り）':'資金を設定するとロットが出ます');
+  const lotTxt=p=>p.units?(Number(p.units).toLocaleString()+'通貨'+(p.bias?'（保有中の円売りと合わせて上限内になるよう '+Number(p.bias.alone).toLocaleString()+' から縮小）':'')):p.bias?'は見送り（保有中と合わせた損切り額が上限いっぱい）':(p.equity&&p.ask?'今の建玉で資金の'+(p.eff_lev_cap||15)+'倍の枠がいっぱい（見送り）':'資金を設定するとロットが出ます');
   const stat=p=>'23年の検証で勝ち確定'+(p.avg_pips!=null?'（1回平均 +'+Number(p.avg_pips).toFixed(1)+'pips・勝率'+(p.winrate||60)+'%）':'');
   if(g&&g.today){
     const step=g.closed?'✅ 今日の分は終わり（決済済みか確認）':(g.opened?'⏳ 9:55までにOCOに届かなければ成行で決済し、OCOを取り消す':'▶ 8:00に買い（成行）→ すぐOCO');
@@ -2329,14 +2341,17 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   // リスク基準の推奨数量（リスク上限と証拠金上限の小さい方）
   let lotBox='';const _unv=unverifiedPos();
   if(_unv.length){lotBox=`<div class="entry down"><div class="er">⛔ 新しい推奨を止めています — SLか数量が未登録の建玉が${_unv.length}件（${_unv.map(x=>escHtml(String(x.symbol||'').replace('_','/'))).join('・')}）。先に保有一覧で登録してください</div></div>`;}
-  else if(p.sl_pips){const L=recLot(p.sl_pips,p.bid);
+  else if(p.sl_pips){const _sd=p.signal==='買い'?'long':p.signal==='売り'?'short':null,L=recLot(p.sl_pips,p.bid,_sd);
     if(L){
-      if(L.units>=1000){const reason=L.bind==='margin'?'証拠金上限':'リスク上限';
-        lotBox=`<div class="entry"><div class="er">💴 推奨数量 <b>${L.units.toLocaleString()}通貨</b> ／ 最大 <b style="color:var(--gold)">${L.maxUnits.toLocaleString()}通貨</b>（${reason==='証拠金上限'?'実効'+RISK_RULES.eff_lev_cap+'倍':reason}基準 ／ 必要証拠金¥${Math.round(L.marginPer1000)}/千通貨 ／ リスク¥${Math.round(L.riskYen)}=資金${RISK.risk}% ／ SL ${fmt(p.sl_pips)}p）`
-          +`<br><span style="font-size:11px;opacity:.8">最大＝全部の建玉で資金の${RISK_RULES.eff_lev_cap}倍（維持率約${Math.round((RISK.lev||25)/RISK_RULES.eff_lev_cap*100)}%）までの数（リスク¥${Math.round(L.maxRiskYen).toLocaleString()}=資金${L.maxRiskPct.toFixed(1)}%）。`
+      if(L.units>=1000){const reason=L.bind==='margin'?'証拠金上限':L.bind==='bias'?'円の偏り':'リスク上限';
+        lotBox=`<div class="entry"><div class="er">💴 推奨数量 <b>${L.units.toLocaleString()}通貨</b> ／ 最大 <b style="color:var(--gold)">${L.maxUnits.toLocaleString()}通貨</b>（${reason==='証拠金上限'?'実効'+RISK_RULES.eff_lev_cap+'倍':reason}基準 ／ 必要証拠金¥${Math.round(L.marginPer1000)}/千通貨 ／ リスク¥${Math.round(L.riskYen)}=資金${(L.riskYen/RISK.cap*100).toFixed(1)}% ／ SL ${fmt(p.sl_pips)}p）`
+          +`<br><span style="font-size:11px;opacity:.8">最大＝${L.maxUnits<L.marginUnits?'保有中と合わせた損切り額が上限に収まる数':`全部の建玉で資金の${RISK_RULES.eff_lev_cap}倍（維持率約${Math.round((RISK.lev||25)/RISK_RULES.eff_lev_cap*100)}%）までの数`}（リスク¥${Math.round(L.maxRiskYen).toLocaleString()}=資金${L.maxRiskPct.toFixed(1)}%）。`
           +`25倍いっぱいの${isFinite(L.hardUnits)?L.hardUnits.toLocaleString():'—'}通貨は維持率100%＝<b>追証ライン</b>で、夜をまたぐと少しの逆行で追証になります</span></div></div>`;
-      }else{const why=L.marginUnits<1000?`証拠金の空き不足（実効${RISK_RULES.eff_lev_cap}倍を超えずに1,000通貨を足せません${L.pool.rate!=null?'・今の維持率'+Math.round(L.pool.rate)+'%':''}／1,000通貨に¥${Math.round(L.marginPer1000)}必要／Carry Navi使用¥${Math.round(L.pool.mCa)}）`:`リスク過大（最小1,000通貨で実リスク¥${Math.round(L.minRisk)}=資金${L.minPct.toFixed(1)}%）`;
+      }else if(L.before<1000||!L.bias){const why=L.marginUnits<1000?`証拠金の空き不足（実効${RISK_RULES.eff_lev_cap}倍を超えずに1,000通貨を足せません${L.pool.rate!=null?'・今の維持率'+Math.round(L.pool.rate)+'%':''}／1,000通貨に¥${Math.round(L.marginPer1000)}必要／Carry Navi使用¥${Math.round(L.pool.mCa)}）`:`リスク過大（最小1,000通貨で実リスク¥${Math.round(L.minRisk)}=資金${L.minPct.toFixed(1)}%）`;
         lotBox=`<div class="entry down"><div class="er">💴 推奨: <b>見送り</b> — ${why}</div></div>`;}
+      // 円の偏り。合図があればその向き、無ければ「買うなら／売るなら」のうち推奨が変わる方だけ
+      if(_sd)lotBox+=L.before>=1000?biasLine(_sd,L):'';
+      else if(L.units>=1000)['long','short'].forEach(s=>{const M=recLot(p.sl_pips,p.bid,s);if(M&&M.units<M.before)lotBox+=biasLine(s,M,s==='long'?'買うなら ':'売るなら ');});
     }}
   // 機能C/D/B 表示行
   let dowBox='';
@@ -2386,7 +2401,7 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   // 実額で出す。比率より行動が変わる。
   // 実績406件では「4通貨での損失8,654円 ≒ 支払スプレッド8,770円」で、
   // 損失のほぼ全部がコストだった。だからコストは常に金額で見えている必要がある。
-  var _lotForCost=(function(){ var L=(p.sl_pips!=null)?recLot(p.sl_pips,p.bid):null;
+  var _lotForCost=(function(){ var L=(p.sl_pips!=null)?recLot(p.sl_pips,p.bid,p.signal==='買い'?'long':p.signal==='売り'?'short':null):null;
     return (L&&L.units>=1000)?L.units:10000; })();
   /* ★スプレッドは【いまの値】を使う。固定表(0.2〜0.9pips)で出していた頃は、
      実際に7.4pips開いている場面でも「コスト2%」と表示していた（実際は90%）。
@@ -2471,7 +2486,7 @@ function quickAdd(sym){try{var p=(S.pairs||[]).find(function(x){return x.symbol=
   var q=PRICE[sym],cur=q?(side==='long'?q.bid:(q.ask!=null?q.ask:q.bid)):p.bid;
   if($('#f_sym'))$('#f_sym').value=sym;if($('#f_side'))$('#f_side').value=side;
   if($('#f_entry'))$('#f_entry').value=cur!=null?(''+cur):'';
-  var L=(p.sl_pips!=null)?recLot(p.sl_pips,cur):null;if($('#f_lot')&&L&&L.units>=1000)$('#f_lot').value=L.units;
+  var L=(p.sl_pips!=null)?recLot(p.sl_pips,cur,side):null;if($('#f_lot')&&L&&L.units>=1000)$('#f_lot').value=L.units;
   var mo=$('#f_mode');if(mo){mo.value='manual';var pr=document.getElementById('pipsRow');if(pr)pr.classList.remove('hide');}
   if($('#f_tp')&&p.tp_pips!=null)$('#f_tp').value=p.tp_pips;if($('#f_sl')&&p.sl_pips!=null)$('#f_sl').value=p.sl_pips;
   var pnl=document.getElementById('addPanel');if(pnl){pnl.classList.remove('hide');pnl.scrollIntoView({behavior:'smooth',block:'center'});}
@@ -2801,10 +2816,7 @@ function renderLineQuota(){
 }
 function renderRiskBar(){
   var el=document.getElementById('riskcap'); if(!el) return;
-  var op=computeOpen();
-  var used=op.reduce(function(a,p){
-    var sl=+(p.sl_price!=null&&p.entry!=null?Math.abs(p.entry-p.sl_price)/PS:0);
-    return a + sl*PS*(+p.lot||0); },0);
+  var h=sideRisk(), used=h.long+h.short, yc=RISK.cap*yenCap()/100;
   var cap=RISK.cap*(RISK.riskCap||5)/100;
   if(!cap){ el.innerHTML=''; return; }
   var pct=used/cap*100;
@@ -2816,7 +2828,17 @@ function renderRiskBar(){
     +(pct>=100?'<b class="down">⛔ 上限到達。新規は見送りです</b>'
       :(pct>=70?'<b style="color:var(--gold)">⚠️ 上限に近づいています</b>':''))
     +'<div style="margin-top:5px;height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">'
-    +'<div style="height:100%;width:'+Math.min(100,pct)+'%;background:var(--'+(cls==='gold'?'gold':cls)+')"></div></div></div>';
+    +'<div style="height:100%;width:'+Math.min(100,pct)+'%;background:var(--'+(cls==='gold'?'gold':cls)+')"></div></div>'
+    +'<div class="yb">'+[['long',h.nl],['short',h.ns]].map(function(x){
+      var v=h[x[0]], q=yc?v/yc*100:0, c=q>=100?'down':(q>=70?'gold':'up');
+      return '<div class="yb-r"><span>'+YEN_SIDE[x[0]]+'<small>（'+(x[0]==='long'?'買い':'売り')+x[1]+'件）</small></span>'
+        +'<i><s style="width:'+Math.min(100,q)+'%;background:var(--'+c+')"></s></i>'
+        +'<b style="color:'+(v>0?'var(--'+c+')':'inherit')+'">'+Math.round(v).toLocaleString()+' / '+Math.round(yc).toLocaleString()+'円</b></div>'
+        +(q>=100?'<div class="yb-w">⛔ '+YEN_SIDE[x[0]]+'が上限です。新しい'+(x[0]==='long'?'買い':'売り')+'は4ペアとも見送りです</div>':'');}).join('')
+    +'<label class="yb-s">同じ向きの上限 <select onchange="setYenCap(this.value)">'
+    +RISK_RULES.yen_cap_choices.map(function(v){return '<option value="'+v+'"'+(v===yenCap()?' selected':'')+'>資金の'+v+'%'+(v===RISK_RULES.yen_cap_pct?'（既定）':'')+'</option>';}).join('')
+    +'</select></label><div class="yb-n">4ペアは連動が強く（直近2年の相関 平均0.69）、大きな円高の日は92%の日で4つとも同時に下げました。だから同じ向きは1つの賭けとして合計します。'
+    +(pool().nCa?'Carry Naviの建玉は、損切りの幅が分からないためこの合計に入っていません。':'')+'</div></div></div>';
 }
 function renderStale(){
   const el=$('#stalewarn');if(!el)return;const now=Date.now();const msgs=[];
@@ -3618,16 +3640,16 @@ function setRisk(){const cap=Math.max(0,parseFloat(($('#r_cap')||{}).value)||0),
   // riskCap(合計リスクの上限)は画面に入力欄が無い。ここで作り直すと黙って消え、
   // 保存されるので次回以降も既定値に戻ったままになる。持ち越す。
   // 資金・レバはCarry Naviと共通（1つの財布）。変えた時だけ時刻を付けて data/account.json に公開する
-  const eqChanged=!RISK||cap!==RISK.cap||lev!==RISK.lev;
+  const eqChanged=!RISK||cap!==RISK.cap||lev!==RISK.lev,riskChanged=!RISK||risk!==RISK.risk;
   RISK={cap,risk,lev,riskCap:(RISK&&RISK.riskCap!=null?RISK.riskCap:5),
     eq_at:eqChanged?Date.now():(RISK.eq_at||0),eq_by:eqChanged?'fx':(RISK.eq_by||'fx')};
   try{localStorage.setItem('fxnavi_risk',JSON.stringify(RISK));}catch(e){}
-  if(eqChanged)publishAccount();
+  if(eqChanged||riskChanged)publishAccount();      // リスク%は、通知に出すロットの計算に使う
   render();}
 // 必要証拠金(1,000通貨)=価格×1000÷レバ。推奨=リスク上限と証拠金上限の小さい方・1,000通貨刻み
 const MARGIN_SAFE_PCT=150;   // 維持率がこれを切ったら画面で警告する（data/risk_rules.json の margin_warn_pct と同じ）
 // ロットと証拠金の決まり。正本は data/risk_rules.json（エンジンの fx_signal.py も同じファイルを読む）。下は読めない時の既定値
-let RISK_RULES={leverage:25,eff_lev_cap:15,margin_warn_pct:150,margin_alert_pct:120,gotobi_risk_pct:2,risk_choices:[1,2,3,5],lot_step:1000};
+let RISK_RULES={leverage:25,eff_lev_cap:15,margin_warn_pct:150,margin_alert_pct:120,gotobi_risk_pct:2,risk_choices:[1,2,3,5],lot_step:1000,yen_cap_pct:3,yen_cap_choices:[2,3,5]};
 function loadRiskRules(){fetch('./data/risk_rules.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null)
   .then(j=>{if(!j)return;Object.keys(RISK_RULES).forEach(k=>{if(j[k]!=null)RISK_RULES[k]=j[k];});try{if(S)render();}catch(e){}}).catch(()=>{});}
 // LOTCAP-BEGIN 新しく建てられる数量の唯一の計算（engine/fx_signal.py の lot_cap と同じ式。テストで一致を確かめている）
@@ -3639,6 +3661,28 @@ function lotCap(stopPips,riskPct,equity,price,usedNeed,value,R){R=R||RISK_RULES;
   const byRisk=(!stopPips||stopPips<=0)?byLev:Math.max(0,Math.floor(equity*riskPct/100/(stopPips*0.01)/step)*step);
   return{units:Math.min(byRisk,byLev),by_risk:byRisk,by_lev:byLev};}
 // LOTCAP-END
+// YENBIAS-BEGIN 円の偏り。同じ向き（買い同士＝円売り／売り同士＝円買い）の損切り額の合計を上限に収める（エンジンの bias_room・fit_units と同じ式）
+// 考え方は QuantConnect LEAN の MaximumSectorExposureRiskManagementModel（業種ごとに保有＋新規を合計し、超えたら縮める）の「業種」を「円の向き」にした物
+function biasRoom(equity,heldSame,heldAll,capPct,totalPct){if(!equity||equity<=0||!(heldAll>0))return null;
+  let room=equity*totalPct/100-heldAll;if(heldSame>0)room=Math.min(room,equity*capPct/100-heldSame);return Math.max(0,room);}
+function fitUnits(units,stopPips,room,step){if(room==null||!stopPips||stopPips<=0)return units;
+  return Math.min(units,Math.max(0,Math.floor(room/(stopPips*0.01)/step)*step));}
+// YENBIAS-END
+const YEN_SIDE={long:'円売り',short:'円買い'};
+function yenCap(){try{const v=+localStorage.getItem('fxnavi_yen_cap');if(RISK_RULES.yen_cap_choices.includes(v))return v;}catch(e){}return RISK_RULES.yen_cap_pct;}
+function setYenCap(v){v=+v;if(!RISK_RULES.yen_cap_choices.includes(v))return;try{localStorage.setItem('fxnavi_yen_cap',String(v));}catch(e){}
+  publishAccount();toast('同じ向きの合計リスクの上限を資金の'+v+'%にしました');render();}
+function sideRisk(){const o={long:0,short:0,nl:0,ns:0};computeOpen().forEach(p=>{const s=p.side==='short'?'short':'long';o[s==='long'?'nl':'ns']++;
+  if(p.sl_price!=null)o[s]+=Math.max(0,(s==='long'?p.entry-p.sl_price:p.sl_price-p.entry)*(+p.lot||0));});return o;}
+// この向きに新しく建てる時の残り。保有が無ければ null（制限なし）
+function biasOf(side){const h=sideRisk(),all=h.long+h.short,cp=yenCap(),tp=RISK.riskCap||5,room=biasRoom(RISK.cap,h[side],all,cp,tp);if(room==null)return null;
+  const same=h[side]>0&&RISK.cap*cp/100-h[side]<=RISK.cap*tp/100-all;
+  return{side,room,same,held:same?h[side]:all,cap:RISK.cap*(same?cp:tp)/100,pct:same?cp:tp,name:same?YEN_SIDE[side]+'の合計リスク':'全部の建玉の合計リスク'};}
+function biasLine(side,L,head){const b=L&&L.bias;if(!b)return'';const y=v=>Math.round(v).toLocaleString()+'円',cut=L.units<L.before;
+  return'<div class="entry '+(L.units<1000?'down':'')+'"><div class="er">⚖️ '+(head||'')+'<b>'+b.name+'</b>: 保有中 '+y(b.held)+' ／ 上限 '+y(b.cap)+'（資金の'+b.pct+'%）→ '
+    +(L.units<1000?(L.before<1000?'<b>見送り</b>（この条件では元から1,000通貨に届きません）':'<b>見送り</b>（残り'+y(b.room)+'では1,000通貨も入りません）')
+      :cut?'推奨を <b>'+L.before.toLocaleString()+' → '+L.units.toLocaleString()+'通貨</b> に減らしました':'今の推奨 '+L.units.toLocaleString()+'通貨なら上限内です')
+    +(b.same?'<br><span style="font-size:11px;opacity:.8">'+YEN_SIDE[side]+'が重なると、円が動いた時にまとめて損切りになります</span>':'')+'</div></div>';}
 // LOTCHECK-BEGIN 登録しようとしている数量を足した後の維持率・実効レバレッジと、まだ持てる上限。同じ建玉の二重登録も見つける
 function lotCheck(lot,price,PL,lev){const v=PL.eq+PL.plFx+PL.plCa;
   if(!PL.eq||!(lot>0)||!(price>0))return null;
@@ -3646,19 +3690,27 @@ function lotCheck(lot,price,PL,lev){const v=PL.eq+PL.plFx+PL.plCa;
   return{rate:v/need*100,eff:v>0?need*lev/v:Infinity,max,over:lot>max};}
 function sameOpen(list,q){return(list||[]).filter(p=>(p.status||'open')==='open'&&p.symbol===q.symbol&&(p.side||'long')===q.side&&+p.entry===+q.entry&&+p.lot===+q.lot);}
 // LOTCHECK-END
+// 追加フォームの内容を足すと、同じ向き（または全部）の損切り額の合計が上限を超えるか。保有が無い・SL幅が分からない時は null
+function formBias(){const sym=$('#f_sym').value,side=$('#f_side').value,m=$('#f_mode').value,lot=parseInt($('#f_lot').value||'0',10),b=biasOf(side);
+  const g=(S.gotobi&&S.gotobi.today)?S.gotobi:(S.gotobi_next||{}),gb=m==='gotobi'||(m==='auto'&&gotobiNow()&&sym==='USD_JPY'&&side==='long');
+  const sl=gb?+(g.stop||30):m==='manual'?parseFloat($('#f_sl').value):+(((S.pairs||[]).find(x=>x.symbol===sym)||{}).sl_pips);
+  if(!b||!(sl>0)||!(lot>0))return null;const add=lot*sl*PS_;
+  return Object.assign(b,{add,sum:b.held+add,over:add>b.room+1e-6,max:fitUnits(lot,sl,b.room,RISK_RULES.lot_step)});}
 // 追加フォームの下に、入力中の数量の「維持率・上限」を出す（GMOに注文する前に気づけるように）
 function lotPreview(){const el=$('#lotprev');if(!el)return;
   const sym=$('#f_sym').value,q=PRICE[sym],side=$('#f_side').value,e=parseFloat($('#f_entry').value);
   const px=isFinite(e)&&e>0?e:(q?(side==='long'?q.ask:q.bid):null),C=lotCheck(parseInt($('#f_lot').value||'0',10),px,pool(),RISK.lev||25);
   if(!C){el.className='lotprev';el.innerHTML='';return;}
-  const cap=RISK_RULES.eff_lev_cap;
-  el.className='lotprev '+(C.rate<100||C.over&&C.rate<120?'bad':C.over?'warn':'ok');
-  el.innerHTML='<div class="lp-top"><span>'+(C.over?'⚠️ 上限を超えています':'✓ 上限の内側')+'</span><b>最大 '+C.max.toLocaleString()+'通貨</b></div>'
+  const cap=RISK_RULES.eff_lev_cap,B=formBias(),over=C.over||!!(B&&B.over),mx=B&&B.over?Math.min(B.max,C.max):C.max;
+  el.className='lotprev '+(C.rate<100||C.over&&C.rate<120?'bad':over?'warn':'ok');
+  el.innerHTML='<div class="lp-top"><span>'+(over?'⚠️ 上限を超えています':'✓ 上限の内側')+'</span><b>'+(mx?'最大 '+mx.toLocaleString()+'通貨':'見送り')+'</b></div>'
     +'<div class="lp-bar"><i style="width:'+Math.min(100,C.eff/25*100).toFixed(1)+'%"></i><s style="left:'+(cap/25*100)+'%"></s></div>'
-    +'<div class="lp-sub"><span>資金の '+(isFinite(C.eff)?C.eff.toFixed(1):'—')+'倍（上限 '+cap+'倍）</span><span>維持率 約'+Math.round(C.rate)+'%'+(C.rate<100?'＝追証':'')+'</span></div>';}
+    +'<div class="lp-sub"><span>資金の '+(isFinite(C.eff)?C.eff.toFixed(1):'—')+'倍（上限 '+cap+'倍）</span><span>維持率 約'+Math.round(C.rate)+'%'+(C.rate<100?'＝追証':'')+'</span></div>';
+  if(B){
+    el.innerHTML+='<div class="lp-sub"><span>⚖️ '+B.name+' '+Math.round(B.sum).toLocaleString()+'円 / 上限 '+Math.round(B.cap).toLocaleString()+'円</span><span>'+(B.over?'⚠️ 超えます':'✓ 上限内')+'</span></div>';}}
 // SLか数量が入っていない建玉（リスクも証拠金も正しく数えられない）。あれば新しい推奨を止める（2026-11-05 SLなしで−20,052円）
 function unverifiedPos(){return((typeof POS!=='undefined'&&POS&&POS.positions)||[]).filter(p=>(p.status||'open')==='open'&&(p.lot==null||!(+p.lot>0)||tpsl(p)[1]==null));}
-function recLot(slPips,price){if(!slPips||slPips<=0||!RISK.cap||!price)return null;
+function recLot(slPips,price,side){if(!slPips||slPips<=0||!RISK.cap||!price)return null;
   const riskYen=RISK.cap*RISK.risk/100,riskUnits=riskYen/(slPips*PS_);
   // 証拠金はCarry Naviと共通。両アプリの保有の名目も足して数える
   // 「最大」は実効レバレッジ RISK_RULES.eff_lev_cap 倍（15倍＝維持率約167%）まで。25倍いっぱい（維持率100%＝GMOの追証ライン）まで持つと、
@@ -3668,8 +3720,10 @@ function recLot(slPips,price){if(!slPips||slPips<=0||!RISK.cap||!price)return nu
         marginUnits=C.by_lev,
         hardUnits=marginPer1000>0?Math.floor(Math.max(0,PL.free)/marginPer1000)*1000:Infinity;
   const units=Math.floor(Math.min(riskUnits,marginUnits)/1000)*1000,minRisk=1000*slPips*PS_;
-  return{units,riskUnits,marginUnits,maxUnits:marginUnits,hardUnits,pool:PL,marginPer1000,riskYen,minRisk,minPct:RISK.cap?minRisk/RISK.cap*100:0,bind:riskUnits<=marginUnits?'risk':'margin',
-    maxRiskYen:marginUnits*slPips*PS_,maxRiskPct:RISK.cap?marginUnits*slPips*PS_/RISK.cap*100:0};}
+  // 向きが決まっている時は、保有中と同じ向きに偏る分だけ推奨も最大も縮める
+  const bias=side?biasOf(side):null,fit=u=>bias?fitUnits(u,slPips,bias.room,RISK_RULES.lot_step):u,before=units,u2=fit(units),mx=fit(marginUnits);
+  return{units:u2,before,bias,riskUnits,marginUnits,maxUnits:mx,hardUnits,pool:PL,marginPer1000,riskYen:u2>0?u2*slPips*PS_:riskYen,minRisk,minPct:RISK.cap?minRisk/RISK.cap*100:0,bind:u2<before?'bias':riskUnits<=marginUnits?'risk':'margin',
+    maxRiskYen:mx*slPips*PS_,maxRiskPct:RISK.cap?mx*slPips*PS_/RISK.cap*100:0};}
 const cl=(x,lo=-1,hi=1)=>Math.max(lo,Math.min(hi,x)),r3=x=>x==null?null:Math.round(x*1000)/1000,r4=x=>x==null?null:Math.round(x*10000)/10000;
 function emaSeries(v,p){if(v.length<p)return Array(v.length).fill(null);const k=2/(p+1),o=Array(v.length).fill(null);let e=v.slice(0,p).reduce((a,b)=>a+b,0)/p;o[p-1]=e;for(let i=p;i<v.length;i++){e=v[i]*k+e*(1-k);o[i]=e;}return o;}
 function ema(v,p){const s=emaSeries(v,p);return s.length?s[s.length-1]:null;}
@@ -4317,7 +4371,7 @@ function loadCarryPos(){
 }
 function publishAccount(){
   try{var c=cfg();if(!c.token||!c.owner||!c.repo)return;
-    ghPutFile(c,'data/account.json',{equity:RISK.cap,lev:RISK.lev,equity_at:RISK.eq_at,equity_by:'fx',gotobi_risk_pct:gotobiRisk(),
+    ghPutFile(c,'data/account.json',{equity:RISK.cap,lev:RISK.lev,equity_at:RISK.eq_at,equity_by:'fx',gotobi_risk_pct:gotobiRisk(),risk_pct:RISK.risk,yen_cap_pct:yenCap(),
       updated_at:new Date(Date.now()+9*3600e3).toISOString().slice(0,16).replace('T',' ')+' JST'},'account: 共通資金を更新 [skip ci]')
       .catch(function(e){toast('共通資金の保存に失敗: '+(e.message||e));});
   }catch(e){}

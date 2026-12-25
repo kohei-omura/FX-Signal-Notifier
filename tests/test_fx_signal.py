@@ -84,6 +84,7 @@ class RunTestCase(unittest.TestCase):
     """main() を一時ディレクトリで走らせる共通土台。"""
 
     def setUp(self):
+        self.addCleanup(setattr, F, "_HELD_RISK", {"long": 0.0, "short": 0.0})      # 前のテストの保有を次へ残さない
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
         p = lambda n: os.path.join(self.dir, n)
@@ -9415,6 +9416,120 @@ class PairChartTest(unittest.TestCase):
             src = f.read()
         for x in ('<script src="fxchart.js?v=1"></script>', "FXC.feed(sym,MODE0,barMin,oh)", "FXC.sync()", "+k.openTime,+k.open]"):
             self.assertEqual(src.count(x), 1, x)
+
+
+class YenBiasTest(RunTestCase):
+    """同じ向き（円売り同士・円買い同士）の合計リスクの上限。LEAN の業種ごとの上限を円の向きに置き換えた物。"""
+
+    def _data(self, *ps):
+        return {"positions": [dict({"id": str(i), "status": "open", "entry": 150.0}, symbol=s, side=d, lot=l, sl_pips=sl, **k)
+                              for i, (s, d, l, sl, k) in enumerate(ps)]}
+
+    def test_sides_are_summed_separately(self):
+        d = self._data(("USD_JPY", "long", 3000, 20, {}), ("GBP_JPY", "long", 2000, 30, {}), ("AUD_JPY", "short", 1000, 15, {}),
+                       ("EUR_JPY", "long", 9000, 50, {"status": "closed"}), ("USD_JPY", "long", 5000, 30, {"strategy": "gotobi"}))
+        self.assertEqual({k: round(v) for k, v in F.side_risk_yen(d).items()}, {"long": 2700, "short": 150})
+        self.assertEqual(round(F.side_risk_yen(d, skip_gotobi=True)["long"]), 1200)
+
+    def test_room(self):
+        self.assertIsNone(F.bias_room(100000, 0, 0, 3, 5), "保有が無ければ制限しない")
+        self.assertIsNone(F.bias_room(0, 100, 100, 3, 5))
+        self.assertEqual(F.bias_room(100000, 1000, 1000, 3, 5), 2000)
+        self.assertEqual(F.bias_room(100000, 0, 1000, 3, 5), 4000, "逆向きだけなら全体の5%だけを見る")
+        self.assertEqual(F.bias_room(100000, 1000, 4500, 3, 5), 500, "全体の上限が先に来る")
+        self.assertEqual(F.bias_room(100000, 3500, 3500, 3, 5), 0)
+
+    def test_adjusted_lot_never_breaks_the_cap(self):
+        """どんな組み合わせでも、調整後のロットを足した合計が上限を超えない。"""
+        r = random.Random(3)
+        for _ in range(3000):
+            eq, same = r.uniform(30000, 500000), r.uniform(1, 9000)
+            total, cap, sl = same + r.choice([0, r.uniform(0, 5000)]), r.choice([2, 3, 5]), r.uniform(4, 90)
+            u = F.fit_units(r.randrange(0, 60) * 1000, sl, F.bias_room(eq, same, total, cap, 5))
+            self.assertEqual(u % 1000, 0)
+            if u:
+                self.assertLessEqual(same + u * sl * 0.01, eq * cap / 100 + 1e-6)
+                self.assertLessEqual(total + u * sl * 0.01, eq * 0.05 + 1e-6)
+
+    def test_engine_and_screen_use_the_same_formula(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node なし")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("yen_cap_pct:3,yen_cap_choices:[2,3,5]", src)
+        with open(os.path.join(ROOT, "data", "risk_rules.json"), encoding="utf-8") as f:
+            rules = json.load(f)
+        self.assertEqual((rules["yen_cap_pct"], rules["yen_cap_choices"]), (3, [2, 3, 5]))
+        js = src[src.index("// YENBIAS-BEGIN"):src.index("// YENBIAS-END")]
+        r = random.Random(1)
+        C = [[r.choice([0, 50000, 73546, 912345]), s, s + r.choice([0, 777.5]), r.choice([2, 3, 5]), r.choice([0, 1000, 8000, 40000]), r.choice([0, 7.9, 16.6, 30])]
+             for s in [r.choice([0, 300, 1470.92, 5000]) for _ in range(400)]]
+        out = json.loads(subprocess.run([node, "-e", js + "\nconsole.log(JSON.stringify(" + json.dumps(C)
+                         + ".map(c=>{const m=biasRoom(c[0],c[1],c[2],c[3],5);return [m,fitUnits(c[4],c[5],m,1000)]})))"], capture_output=True, text=True, check=True).stdout)
+        for c, (m, u) in zip(C, out):
+            e = F.bias_room(c[0], c[1], c[2], c[3], 5)
+            self.assertEqual(e is None, m is None, c)
+            if e is not None:
+                self.assertAlmostEqual(e, m, places=6)
+            self.assertEqual(F.fit_units(c[4], c[5], e), u, c)
+
+    def _bias(self, side, sl, held, eq=100000, price=150.0, risk=2):
+        with mock.patch.object(F, "_MARGIN", None), mock.patch.object(F, "_CARRY", {"need": 0.0, "pnl": 0.0, "n": 0}), \
+                mock.patch.object(F, "yen_cap_pct", lambda: 3.0):
+            return F.yen_bias(side, sl, price, held=held, equity=eq, risk_pct=risk)
+
+    def test_notice_text_shows_the_reduced_lot(self):
+        b = self._bias("long", 20, {"long": 1500.0, "short": 0.0})
+        self.assertEqual((b["alone"], b["units"], b["full"], b["by"]), (10000, 7000, False, "side"))
+        self.assertIn("円売りの合計リスク", F.bias_text(b)); self.assertIn("7,000通貨まで（単独なら10,000通貨）", F.bias_text(b))
+        full = self._bias("long", 20, {"long": 2900.0, "short": 0.0})
+        self.assertTrue(full["full"]); self.assertIn("円売りの合計リスクが上限のため見送り", F.bias_skip_reason(full))
+        other = self._bias("short", 20, {"long": 2900.0, "short": 0.0})
+        self.assertFalse(other["full"], "逆向きの合図まで止めない"); self.assertEqual(other["by"], "total")
+        self.assertIsNone(self._bias("long", 20, {"long": 0.0, "short": 0.0})); self.assertEqual(F.bias_text(None), "")
+
+    def _run(self, side):
+        """GBPを保有中（損切り額2,900円＝資金10万円の2.9%）に、ドル円の合図が出た回。"""
+        self.write(F.POSITIONS_FILE, self._data(("GBP_JPY", "long", 10000, 29, {"mode": "mtf"})))
+        real = F.score_pair
+        def sp(sym, ohlc=None):
+            r = real(sym, ohlc)
+            return dict(r, side=side if sym == "USD_JPY" else None, sl_pips=20.0, tp_pips=32.0) if r else r
+        F.ACCOUNT_JPY = 100000
+        try:
+            with mock.patch.object(F, "score_pair", sp), mock.patch.object(F, "mtf_view", lambda s: None), \
+                    mock.patch.object(F, "in_blackout", lambda s: False), mock.patch.object(F, "session_block_reason", lambda *a: None), \
+                    mock.patch.object(F, "spread_blocks_entry", lambda *a: None), mock.patch.object(F, "yen_cap_pct", lambda: 3.0):
+                F.main()
+        finally:
+            F.ACCOUNT_JPY = 0
+        return self.status()
+
+    def test_same_side_signal_is_skipped_when_full(self):
+        st = self._run("買い"); p = next(x for x in st["pairs"] if x["symbol"] == "USD_JPY")
+        self.assertIsNone(p["signal"]); self.assertIn("円売りの合計リスクが上限", p["skip_reason"])
+        self.assertEqual((st["risk"]["long_yen"], st["risk"]["short_yen"], st["risk"]["side_cap_yen"]), (2900, 0, 3000))
+        self.assertFalse(st["risk"]["full"], "全体の5%にはまだ届いていない")
+
+    def test_opposite_side_signal_still_comes_out(self):
+        st = self._run("売り"); p = next(x for x in st["pairs"] if x["symbol"] == "USD_JPY")
+        self.assertEqual(p["signal"], "売り")
+
+    def test_gotobi_lot_shrinks_with_other_yen_shorts(self):
+        q = {"USD_JPY": {"bid": 150.0, "ask": 150.0}}
+        with mock.patch.object(F, "account_jpy", lambda: 100000.0), mock.patch.object(F, "_MARGIN", None), \
+                mock.patch.object(F, "gotobi_risk_pct", lambda: 2.0), mock.patch.object(F, "yen_cap_pct", lambda: 3.0):
+            with mock.patch.object(F, "_HELD_RISK", {"long": 0.0, "short": 0.0}):
+                a = F.gotobi_plan(q)
+            with mock.patch.object(F, "_HELD_RISK", {"long": 2000.0, "short": 0.0}):
+                b, c = F.gotobi_plan(q), F.gotobi_plan(q, alone=True)
+            with mock.patch.object(F, "_HELD_RISK", {"long": 3000.0, "short": 0.0}):
+                z = F.gotobi_plan(q)
+        self.assertIsNone(a["bias"]); self.assertEqual(c["units"], a["units"], "先の日付の目安は今の建玉で減らさない")
+        self.assertLess(b["units"], a["units"]); self.assertLessEqual(b["units"] * b["stop"] * 0.01, 1000)
+        self.assertIn("から減らしています", F.gotobi_open_message(b)); self.assertEqual(z["units"], 0)
+        self.assertIn("は見送り（ほかの建玉と合わせた", F.gotobi_open_message(z))
 
 
 if __name__ == "__main__":
