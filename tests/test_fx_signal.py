@@ -9236,6 +9236,15 @@ class SimpleBacktestTest(RunTestCase):
         self.assertIn("→ **NY(21-6)**: 100回", text); self.assertIn("プロフィットファクター", text); self.assertIn("時間帯別の損益", text)
         self.assertIn("取引がありません", self.B.report([], a, "a", "b"))
 
+    def test_noise_is_not_called_a_sure_loss(self):
+        """中身の無い乱数でも一番悪い条件は必ずできる。それを「負けが確か」と書かない。"""
+        sure = 0
+        for seed in range(100, 130):              # 400回の試行では5.5%
+            r = random.Random(seed); n = 600; pick = lambda xs: [r.choice(xs) for _ in range(n)]
+            tr = self._tr([r.gauss(0, 1) for _ in range(n)], 時間帯=pick("ABCD"), 曜日=pick("月火水木金"), 売買=pick("買売"), 勢い=pick("123"), 根拠=pick("xyz"))
+            sure += any(c["sure"] for c in self.B.conditions(tr, 30))
+        self.assertLessEqual(sure, 5)
+
     def test_uses_the_app_rules_and_restores_state(self):
         """合図の時刻と数が、アプリの検証(compute_signal_stats)と同じ。降り方は根拠Aなら保有、ほかは売却。終わったら設定を元に戻す。"""
         r = random.Random(8); now = int(time.time() * 1000) // 900000 * 900000; px = 150.0; days = {}
@@ -9263,9 +9272,12 @@ class SimpleBacktestTest(RunTestCase):
             seen.clear(); tr = self.B.run(src, ["USD_JPY"], mode, start)
             self.assertGreater(len(tr), 3); self.assertGreaterEqual(tr[0]["t"], datetime.datetime.combine(start, datetime.time(), F.JST).timestamp() * 1000)
             if mode == "mtf":
-                for x, sim in zip(tr[::-1], [q for q in seen if "advice" in q and "advice_watch" in q][::-1]):
+                seen.clear(); full = self.B.run(src, ["USD_JPY"], mode, start, early=True)
+                self.assertEqual([x for x in full if x["時刻"] not in ("06時台", "07時台", "08時台")], tr)
+                for x, sim in zip(full[::-1], [q for q in seen if "advice" in q and "advice_watch" in q][::-1]):
                     raw = sim["advice" if x["根拠"] == "点数80以上" else "advice_watch"]
                     self.assertAlmostEqual(x["R"], raw - F.SPREAD_PIPS["USD_JPY"] / x["SL幅"], delta=0.002)
+            self.assertFalse({x["時刻"] for x in tr} & {"06時台", "07時台", "08時台"}, "本番で見送る早朝を数えている")
             hi = self.B.run(src, ["USD_JPY"], mode, start, slip=1.0)
             self.assertLess(sum(x["R"] for x in hi), sum(x["R"] for x in tr))
         self.assertEqual((F.klines_day, F.MODE, F.P, F.ENTRY_SINK), before, "実行後に本番の設定が書き換わったまま")

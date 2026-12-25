@@ -340,8 +340,40 @@ def exit_by_grade(folder):
     print(json.dumps(out, ensure_ascii=False))
 
 
+def without_early(folder, hours=(6, 7, 8)):
+    """答え合わせの8年を、6〜8時台(JST)に建てた取引を除いて集計し直す（2026-12-26）。
+       本番の記録では、この時間はスプレッドが中央値5〜16pipsまで開き、合図のほぼ100%をアプリが見送っている。
+       式と境目は変えない（選び直さない）。"""
+    import numpy as np
+    import backtest as B, fx_signal as F
+    with open(B.OUT, encoding="utf-8") as f:
+        bt = json.load(f)
+    out = {}
+    for m, bar in (("mtf", 15), ("day", 15), ("swing", 60)):
+        r = bt["entry_study"]["modes"][m]; o = out[m] = {}
+        z = [np.load(fn)["rows"] for p in ("c1", "c2") for fn in sorted(glob.glob(f"{folder}/es_{m}_{p}_*.npz"))]
+        half = np.concatenate([np.full(len(v), i // 4) for i, v in enumerate(z)]); z = np.concatenate(z)
+        h = ((z[:, 0] / 3600000 + bar / 60 + 9) % 24).astype(int); early = np.isin(h, hours)
+        X, y, g = z[:, 2:], z[:, 1], weeks(z[:, 0])
+        o["all"] = {"in": mean_ci(y[~early], g[~early]), "early": mean_ci(y[early], g[early])}
+        if "model" not in r:
+            continue
+        k = r["model"]; pred = np.full(len(X), k["intercept"])
+        for f_, c in k["coef"].items():
+            pred += c * (np.clip(X[:, FEATS.index(f_)], k["lo"][f_], k["hi"][f_]) - k["mu"][f_]) / k["sd"][f_]
+        for q, w in (("A", pred >= k["cut_a"]), ("B", (pred < k["cut_a"]) & (pred >= k["cut_b"])), ("C", pred < k["cut_b"])):
+            a = w & ~early
+            o[q] = {"in": dict(mean_ci(y[a], g[a]), halves=[mean_ci(y[a & (half == i)], g[a & (half == i)]).get("avg_r") for i in (0, 1)]),
+                    "early": mean_ci(y[w & early], g[w & early])}
+    bt["entry_study"]["without_early"] = out
+    F.write_json(B.OUT, bt)
+    print(json.dumps(out, ensure_ascii=False))
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "bygrade":
+    if len(sys.argv) > 2 and sys.argv[1] == "noearly":
+        without_early(sys.argv[2])
+    elif len(sys.argv) > 2 and sys.argv[1] == "bygrade":
         exit_by_grade(sys.argv[2])
     elif len(sys.argv) > 2 and sys.argv[1] == "merge":
         merge(sys.argv[2])

@@ -12,9 +12,11 @@
 データ: GMOコイン 外国為替FX の公開API（15分足・BID。2023-10-28 から取れる）。1時間足・4時間足は15分足をまとめて作る
         一度取った日は .gmo_cache/ に貯めるので、2回目からは速い
 単位  : R = 1回の損切り額を1とした損益。円は「1回の損切りを --risk-yen 円にそろえた場合」
-入れていない物: 重要指標の前後の見送り、資金・保有中の重複による見送り、スワップ、「TPを伸ばす」、早朝のスプレッド拡大（--slip で足せる）
+入れていない物: 重要指標の前後の見送り、資金・保有中の重複による見送り、スワップ、「TPを伸ばす」
+早朝  : 6〜8時台に建てる取引は数えない（--early で数える）。本番の記録(2026-11-20〜12-26)では、この時間はスプレッドが中央値5〜16pipsまで
+        開き、アプリが合図のほぼ100%を見送っている。数えると、実際には取れない利益で成績が良く見える
 """
-import argparse, csv, datetime, json, math, os, sys, threading, time
+import argparse, csv, datetime, json, math, os, random, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +26,8 @@ import fx_signal as F
 CACHE = os.path.join(HERE, "..", ".gmo_cache")
 FIRST = datetime.date(2023, 10, 28)                    # これより前はGMOのAPIに無い
 WD = "月火水木金土日"
+EARLY = (6, 7, 8)                                      # 建てない時間(JST)
+SHUFFLES = 200                                         # 「偶然でもこれくらい悪い条件は出るか」を見る並べ替えの回数
 M15, H1, H4 = 900000, 3600000, 14400000
 
 
@@ -64,9 +68,10 @@ class Gmo:
         bad = 0
 
         def save():
-            with open(path + ".tmp", "w", encoding="utf-8") as f:
+            tmp = f"{path}.{os.getpid()}.tmp"                  # 同時に2つ動かしても壊れないように
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(days, f)
-            os.replace(path + ".tmp", path)
+            os.replace(tmp, path)
         with ThreadPoolExecutor(max_workers=8) as ex:
             keys = [d.strftime("%Y%m%d") for d in want]
             for i, (k, r) in enumerate(zip(keys, ex.map(lambda k: self.get(sym, k), keys)), 1):
@@ -108,7 +113,7 @@ def adx_band(v):
     return "ADX20未満" if v < 20 else "ADX20-30" if v < 30 else "ADX30-40" if v < 40 else "ADX40以上"
 
 
-def run(src, symbols, mode, start, slip=0.0):
+def run(src, symbols, mode, start, slip=0.0, early=False):
     """アプリの判定で取引を作る。戻り値は1件ずつの辞書（時刻順）。"""
     import evidence as V
     tab = F.load_evidence() or {}
@@ -127,6 +132,9 @@ def run(src, symbols, mode, start, slip=0.0):
     def sink(sym, times, oh, closes, i, side, entry, tp, sl, sl_pips, ind, sim, cand, cost, _days, bar_min):
         if times[i] < first:
             return
+        at = datetime.datetime.fromtimestamp(times[i] / 1000 + bar_min * 60, F.JST)
+        if at.hour in EARLY and not early:
+            return
         d = 1 if side == "買い" else -1
         ev = grade(sym, times, oh, i, d)
         if mode == "mtf":                               # 根拠A=🟡でも保有 / それ以外=🟡で売却（アプリの今の決まり）
@@ -135,7 +143,6 @@ def run(src, symbols, mode, start, slip=0.0):
             r = cand.get(F.EXIT_RULE[mode])
         if r is None:                                   # まだ決着していない最後の取引
             return
-        at = datetime.datetime.fromtimestamp(times[i] / 1000 + bar_min * 60, F.JST)
         cost += slip / sl_pips
         trades.append({"t": int(at.timestamp() * 1000), "日時": at.strftime("%Y-%m-%d %H:%M"), "通貨": sym.replace("_", "/"), "売買": side,
                        "建値": round(entry, 3), "SL幅": round(sl_pips, 1), "R": round(r - cost, 4),
@@ -185,6 +192,7 @@ DIMS = ("時間帯", "曜日", "売買", "通貨", "勢い", "根拠", "コス�
 def conditions(tr, min_n):
     """条件（1つ、または2つの組み合わせ）ごとの成績。負けの合計が大きい順。"""
     mid = tr[len(tr) // 2]["t"] if tr else 0
+    pos = {id(t): i for i, t in enumerate(tr)}
     dims = [d for d in DIMS if len({t[d] for t in tr}) > 1]
     keys = [(d,) for d in dims + ["時刻"]] + [(a, b) for i, a in enumerate(dims) for b in dims[i + 1:]]
     out = []
@@ -198,8 +206,21 @@ def conditions(tr, min_n):
             s = stats(xs); h = [stats([t for t in xs if (t["t"] >= mid) == b]) for b in (False, True)]
             s.update(name=" × ".join(v), size=len(k), h=[a.get("avg") for a in h])
             s["both"] = all(a is not None and a < 0 for a in s["h"])
-            s["sure"] = s["avg"] + s["err"] < 0
+            s["idx"] = [pos[id(t)] for t in xs]
             out.append(s)
+    # 条件をたくさん見比べると、中身が無くても「一番悪い条件」は必ずできる。損益を並べ替えて同じことを繰り返し、
+    # 偶然でできる一番悪い条件の95%よりさらに悪い物だけを「負けが確か」とする
+    x = [t["R"] for t in tr]; r = random.Random(1); low = []
+    z = lambda s, v: (sum(v[i] for i in s["idx"]) / s["n"] - mean) / (sd / math.sqrt(s["n"])) if sd else 0.0
+    if out:
+        mean = sum(x) / len(x); sd = math.sqrt(sum((v - mean) ** 2 for v in x) / len(x))
+        for s in out:
+            s["z"] = z(s, x)
+        for _ in range(SHUFFLES):
+            v = x[:]; r.shuffle(v); low.append(min(z(s, v) for s in out))
+        cut = sorted(low)[int(SHUFFLES * 0.05)]
+        for s in out:
+            s["sure"] = s["z"] < cut and s["both"] and s["avg"] + s["err"] < 0
     return sorted(out, key=lambda s: s["total"])
 
 
@@ -219,7 +240,7 @@ def cells(s, risk):
 def report(tr, a, start, end):
     risk = a.risk_yen; s = stats(tr); label = F.MODE_LABEL[a.mode]
     o = [f"# バックテスト: {label} / {', '.join(x.replace('_', '/') for x in a.symbols)}",
-         f"{start} 〜 {end}、スプレッド控除後" + (f"＋追加コスト{a.slip}pips" if a.slip else "") + f"。円は1回の損切りを{risk:,}円にそろえた場合\n"]
+         f"{start} 〜 {end}、スプレッド控除後" + (f"＋追加コスト{a.slip}pips" if a.slip else "") + ("。" if getattr(a, "early", False) else "。6〜8時台は、スプレッドが開いてアプリも見送るので除外。") + f"円は1回の損切りを{risk:,}円にそろえた場合\n"]
     if not s["n"]:
         return "\n".join(o + ["取引がありませんでした。"])
     even = 100 * -s["avg_loss"] / (s["avg_win"] - s["avg_loss"]) if s["avg_win"] > s["avg_loss"] else 0
@@ -251,9 +272,12 @@ def report(tr, a, start, end):
         o += ["", "**1つの条件**", show(one), ""] + (["**2つの条件の組み合わせ**", show(two), ""] if two else [])
         firm = [x for x in bad if x["sure"] and x["both"]]
         w = (firm or bad)[0]
-        o += [f"→ **{w['name']}**: {w['n']}回で{yen(w['total'], risk)}。" + ("前半も後半も負けていて、誤差を引いてもマイナスです。" if firm else "ただし誤差の範囲で、偶然かもしれません。")
+        whole = s["avg"] + (s["err"] or 9) < 0
+        o += [f"→ **{w['name']}**: {w['n']}回で{yen(w['total'], risk)}。" + ("前半も後半も負けていて、偶然では説明しにくい負けです。" if firm else "ただし、これだけ条件を見比べれば偶然でも出る程度の負けです。"
+                 + ("条件ではなく、このモード全体が負けています。" if whole else "はっきり負けている条件は見つかりませんでした。"))
               + f" この分を除くと、残り{s['n'] - w['n']}回の合計は{yen(s['total'] - w['total'], risk)}です。"]
-    o += ["", f"※{len(c)}通りの条件を見比べた結果なので、偶然悪かっただけの物も混ざります。◎でも、別の期間で確かめてから使ってください。"]
+    o += ["", f"※{len(c)}通りの条件を見比べました。◎＝損益を{SHUFFLES}回並べ替えても、ここまで悪い条件は95%の回で出なかった物。"
+          + "◎でも、使う前に別の期間で確かめてください。"]
     return "\n".join(o)
 
 
@@ -265,6 +289,7 @@ def main(argv=None):
     p.add_argument("--risk-yen", type=int, default=1000, help="1回の損切り額（円の表示に使う）")
     p.add_argument("--slip", type=float, default=0.0, help="スプレッドとは別に、1回ごとに引く pips")
     p.add_argument("--min-n", type=int, default=30, help="条件別の表に出す最低の回数")
+    p.add_argument("--early", action="store_true", help="6〜8時台に建てる取引も数える（実際には取れない利益が混ざる）")
     p.add_argument("--csv", help="取引の一覧を書き出すファイル")
     p.add_argument("--md", help="結果を書き出すファイル")
     a = p.parse_args(argv)
@@ -277,7 +302,7 @@ def main(argv=None):
     src = Gmo()
     for s in a.symbols:
         src.load(s, start - datetime.timedelta(days=40), end)      # 平均線の準備に40日多く取る
-    tr = run(src, a.symbols, a.mode, start, a.slip)
+    tr = run(src, a.symbols, a.mode, start, a.slip, a.early)
     text = report(tr, a, start, end)
     print(text)
     if a.md:

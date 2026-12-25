@@ -8,6 +8,11 @@ on:
         description: '取引データを作った backtest-entry の実行番号'
         type: string
         required: true
+      task:
+        description: 'bygrade=評価ごとの降り方 / noearly=早朝を除いて集計し直す'
+        type: choice
+        options: [bygrade, noearly]
+        default: bygrade
 
 permissions:
   contents: write
@@ -26,7 +31,7 @@ jobs:
       - run: pip install -r requirements.txt numpy
       - uses: actions/download-artifact@v4
         with:
-          pattern: es-mtf-*
+          pattern: es-*
           path: parts
           merge-multiple: true
           run-id: ${{ inputs.run }}
@@ -37,9 +42,9 @@ jobs:
           for i in 1 2 3; do
             git fetch origin "${GITHUB_REF_NAME}"
             git reset --hard "origin/${GITHUB_REF_NAME}"
-            python engine/entry_study.py bygrade parts
+            python engine/entry_study.py "${{ inputs.task }}" parts
             git add data/backtest.json
-            git commit -m "auto: mtf exit by evidence grade (pre-registered) [skip ci]"
+            git commit -m "auto: entry evidence ${{ inputs.task }} [skip ci]"
             if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
             sleep 5
           done
