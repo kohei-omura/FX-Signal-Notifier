@@ -1,0 +1,82 @@
+name: Backtest trend and range filters (pre-registered)
+
+# 上位足トレンドの確認・レンジ除外のフィルター。決まりは engine/filter_study.py の先頭（2026-12-26 に結果を見る前にコミット）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  compute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      max-parallel: 14          # 5分ごとの本番の通知が待たされないように、枠を残す
+      matrix:
+        period: [d1, d2, d3, c1, c2]
+        mode: [mtf, day, swing]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt numpy
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - env:
+          ES_PERIOD: ${{ matrix.period }}
+          ES_MODE: ${{ matrix.mode }}
+        run: |
+          pids=()
+          for s in USD_JPY EUR_JPY GBP_JPY AUD_JPY; do
+            ES_SYMBOL=$s python engine/filter_study.py & pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fs-${{ matrix.mode }}-${{ matrix.period }}
+          path: fs_*.npz
+          retention-days: 14
+
+  merge:
+    needs: compute
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fs-*
+          path: parts
+          merge-multiple: true
+      - run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/filter_study.py merge parts
+            git add data/backtest.json
+            git commit -m "auto: trend and range filter study (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            sleep 5
+          done
+          exit 1

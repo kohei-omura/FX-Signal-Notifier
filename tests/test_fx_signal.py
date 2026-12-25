@@ -9286,5 +9286,75 @@ class SimpleBacktestTest(RunTestCase):
             self.assertLess(sum(x["R"] for x in hi), sum(x["R"] for x in tr))
         self.assertEqual((F.klines_day, F.MODE, F.P, F.ENTRY_SINK), before, "実行後に本番の設定が書き換わったまま")
 
+
+class TrendFilterTest(unittest.TestCase):
+    """trend_filter.py: 確定した足だけを見ること、レンジとトレンドを見分けること。"""
+
+    H = 3600000
+
+    def _rows(self, n, f, step):
+        t0 = 1700006400000 - 1700006400000 % (4 * self.H)
+        return {t0 + i * step: (f(i) + 0.05, f(i) - 0.05, f(i)) for i in range(n)}
+
+    def _make(self, f1, f4):
+        import trend_filter as T
+        return T.Filter(F, self._rows(6000, f1, self.H), self._rows(1500, f4, 4 * self.H))
+
+    def test_trend_passes_only_its_own_direction(self):
+        f = self._make(lambda i: 100 + i * 0.02, lambda i: 100 + i * 0.08)
+        now = f.t1[-1] + self.H
+        up, dn = f.at(now, 1), f.at(now, -1)
+        self.assertTrue(up["big4h"] and up["day200"] and up["adx4h"] and up["flat"] and up["all"])
+        self.assertFalse(dn["big4h"] or dn["day200"] or dn["all"])
+
+    def test_range_is_blocked(self):
+        import math
+        f = self._make(lambda i: 100 + 0.1 * math.sin(i / 3), lambda i: 100 + 0.1 * math.sin(i * 1.3))
+        r = f.at(f.t1[-1] + self.H, 1)
+        self.assertFalse(r["adx4h"]); self.assertFalse(r["flat"]); self.assertFalse(r["all"])
+
+    def test_squeeze_is_blocked_only_when_smaller_than_usual(self):
+        import math
+        amp = lambda i: 0.02 if i > 5960 else 0.5
+        f = self._make(lambda i: 100 + amp(i) * math.sin(i / 3), lambda i: 100 + i * 0.08)
+        f.ratio = [r * (0.5 if k > 5960 else 1) if r else r for k, r in enumerate(f.ratio)]
+        self.assertFalse(f.at(f.t1[-1] + self.H, 1)["squeeze"])
+        self.assertTrue(f.at(f.t1[5900] + self.H, 1)["squeeze"])
+
+    def test_future_bars_do_not_change_the_answer(self):
+        import math, trend_filter as T
+        g1 = self._rows(6000, lambda i: 100 + 3 * math.sin(i / 90) + 0.3 * math.sin(i / 5), self.H)
+        g4 = self._rows(1500, lambda i: 100 + 3 * math.sin(i * 4 / 90) + 0.3 * math.sin(i * 4 / 5), 4 * self.H)
+        full = T.Filter(F, g1, g4)
+        for k in range(5000, 5990, 37):
+            now = sorted(g1)[k] + self.H // 4 * (k % 4)
+            cut = T.Filter(F, {t: v for t, v in g1.items() if t + self.H <= now}, {t: v for t, v in g4.items() if t + 4 * self.H <= now})
+            for d in (1, -1):
+                self.assertEqual(full.at(now, d), cut.at(now, d))
+
+    def test_not_enough_history_gives_no_answer(self):
+        import trend_filter as T
+        f = T.Filter(F, self._rows(100, lambda i: 100 + i, self.H), self._rows(50, lambda i: 100 + i, 4 * self.H))
+        self.assertIsNone(f.at(f.t1[-1] + self.H, 1))
+
+    def test_judge_finds_a_planted_effect_and_ignores_noise(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy なし")
+        import filter_study as S
+        r = np.random.default_rng(0); data = {}
+        for m in S.MODES:
+            data[m] = []
+            for q, (a, b) in enumerate(S.PERIODS.values()):
+                n = 3000; t = np.sort(r.uniform(0, 1, n)) * 86400000 * (b - a).days + datetime.datetime(a.year, a.month, a.day).timestamp() * 1000
+                on = r.random((n, 6)) > 0.4
+                y = r.normal(0, 1, n) + (np.where(on[:, 0], 0.2, -0.2) if m == "mtf" else 0)
+                data[m].append(np.column_stack([t, y, r.integers(0, 3, n), np.ones(n), on]))
+        out = S.judge(data)
+        got = [(m, k) for m in out for k, v in out[m]["filters"].items() if v["adopt"]]
+        self.assertEqual(got, [("mtf", "big4h")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
