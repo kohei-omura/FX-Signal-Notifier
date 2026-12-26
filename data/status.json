@@ -9,7 +9,7 @@
     "side_cap_yen": 2206,
     "side_cap_pct": 3.0
   },
-  "generated_at": "2026-12-26 08:55 JST",
+  "generated_at": "2026-12-26 11:01 JST",
   "market_open": false,
   "mode": "mtf",
   "blackout": false,
@@ -1038,7 +1038,7 @@
       "hold_sl_min": 120,
       "tp_winrate": 43,
       "stats_n": 23,
-      "stats_ts": 1798239958,
+      "stats_ts": 1798250465,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1465,7 +1465,7 @@
       "hold_sl_min": 248,
       "tp_winrate": 25,
       "stats_n": 16,
-      "stats_ts": 1798239958,
+      "stats_ts": 1798250465,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1893,7 +1893,7 @@
       "hold_sl_min": 172,
       "tp_winrate": 29,
       "stats_n": 17,
-      "stats_ts": 1798239957,
+      "stats_ts": 1798250465,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -2314,7 +2314,7 @@
       "hold_sl_min": 75,
       "tp_winrate": 50,
       "stats_n": 20,
-      "stats_ts": 1798239958,
+      "stats_ts": 1798250465,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -2402,65 +2402,5 @@
     }
   ],
   "open_positions": [],
-  "closed_positions": [],
-  "degraded": true,
-  "degraded_at": "2026-12-26 10:56 JST",
-  "warnings": [
-    {
-      "tag": "api:/ticker",
-      "msg": "API失敗 /ticker : status=5 [{'message_code': 'ERR-5201', 'message_string': 'MAINTENANCE. Please wait for a while'}]"
-    },
-    {
-      "tag": "ticker",
-      "msg": "現在値(ticker)を取得できませんでした"
-    },
-    {
-      "tag": "breaker",
-      "msg": "API連続失敗5回。以降は再試行を打ち切って早く抜ける"
-    },
-    {
-      "tag": "ohlc:USD_JPY",
-      "msg": "USD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:AUD_JPY",
-      "msg": "AUD_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:EUR_JPY",
-      "msg": "EUR_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:GBP_JPY",
-      "msg": "GBP_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "mtf:1hour",
-      "msg": "USD_JPY の1hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "mtf:4hour",
-      "msg": "EUR_JPY の4hour足が0本しか取れず、上位足の判定ができません"
-    },
-    {
-      "tag": "mtf:EUR_JPY",
-      "msg": "EUR_JPY の上位足の最新の足を取れませんでした。前回の判定を使います"
-    },
-    {
-      "tag": "mtf:USD_JPY",
-      "msg": "USD_JPY の上位足の最新の足を取れませんでした。前回の判定を使います"
-    },
-    {
-      "tag": "mtf:GBP_JPY",
-      "msg": "GBP_JPY の上位足の最新の足を取れませんでした。前回の判定を使います"
-    },
-    {
-      "tag": "mtf:AUD_JPY",
-      "msg": "AUD_JPY の上位足の最新の足を取れませんでした。前回の判定を使います"
-    },
-    {
-      "tag": "skip-status",
-      "msg": "価格取得に失敗。status.jsonは更新せず前回の表示を維持する（次回再生成）"
-    }
-  ]
+  "closed_positions": []
 }
