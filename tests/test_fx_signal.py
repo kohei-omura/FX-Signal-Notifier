@@ -9813,6 +9813,52 @@ class PrivateStoreTest(RunTestCase):
         self.assertEqual(r.returncode, 0)
 
 
+class SceneStudyTest(unittest.TestCase):
+    """engine/scene_study.py: 未来を見ていないこと、結果の数え方、判定。"""
+
+    def setUp(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy なし")
+        import scene_study as S
+        self.np, self.S = np, S
+
+    def _bars(self, n=2500):
+        np, S = self.np, self.S; r = np.random.default_rng(0); t = np.arange(n) * 3600000.0 + S.year_ms(2020); out = {}
+        for s in S.SYMS:
+            c = 100 * np.exp(np.cumsum(r.standard_normal(n) * .001)); out[s] = (t, c * 1.0005, c * 0.9995, c)
+        return out
+
+    def test_future_bars_never_change_a_scene(self):
+        np, S = self.np, self.S; b = self._bars(); z = S.scenes(b); cut = 1500
+        zz = S.scenes({s: tuple(v[:cut] for v in x) for s, x in b.items()}); T = b["USD_JPY"][0][cut - S.HOLD - 2]
+        self.assertTrue(np.allclose(z[z[:, 0] <= T], zz[zz[:, 0] <= T])); self.assertEqual(z.shape[1], 7 + len(S.NAMES))
+
+    def test_outcome_by_hand(self):
+        np, S = self.np, self.S; n = 100; c = np.full(n, 100.0); h, l = c + .01, c - .01; a = np.full(n, 1 / S.SL_ATR)      # 損切り幅=1.0
+        h[5] = 101.9; l[20] = 98.9; h2 = h.copy(); h2[20] = 98.5; l[20] = 98.0
+        r, d = S.outcome(h2, l, c, a, 1, 0.0)
+        self.assertAlmostEqual(r[0], S.TP_R); self.assertEqual(d[0], 5)
+        self.assertAlmostEqual(r[10], -1.5, msg="窓を開けて飛んだら、飛んだ先の値で損切り"); self.assertEqual(d[10], 10)
+        r, d = S.outcome(c + .01, c - .01, c, a, -1, 2.0); self.assertAlmostEqual(r[0], -0.02); self.assertEqual(d[0], S.HOLD); self.assertTrue(np.isnan(r[-1]))
+
+    def test_training_never_touches_the_tested_years(self):
+        np, S = self.np, self.S; t = np.array([S.year_ms(y) + d * 86400000.0 for y in range(2004, 2013) for d in range(0, 365, 3)]); seen = []
+        def fake(Xa, Ya, Xb):
+            seen.append((Xa.max(), Xb.min())); return np.zeros((len(Xb), Ya.shape[1]))
+        with mock.patch.object(S, "predict", fake):
+            te, p, pc = S.walk(t, t[:, None], t[:, None], 2012)
+        self.assertLess(seen[0][0], S.year_ms(2010) - 4 * 86400000); self.assertGreaterEqual(t[te].min(), S.year_ms(2012)); self.assertEqual(len(p), te.sum())
+
+    def test_judge(self):
+        np, S = self.np, self.S; r = np.random.default_rng(1); T = {}
+        for m, e in (("scene", 0.25), ("swing", 0.0), ("mtf", 0.0), ("day", -0.1)):
+            t = np.sort(r.uniform(S.year_ms(2010), S.year_ms(2026), 4000)); T[m] = np.column_stack([t, np.zeros(4000), np.ones(4000), r.normal(e, 1, 4000), np.full(4000, .01), np.zeros(4000)])
+        res = S.judge(T, dict.fromkeys(T, 0.0))
+        self.assertEqual({m: v["pass"] for m, v in res.items()}, {"scene": True, "swing": False, "mtf": False, "day": False})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
