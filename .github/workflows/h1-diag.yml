@@ -1,0 +1,36 @@
+name: 1時間足ファイルの照合の調査（使い終わったら消す）
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+  HOUR_CACHE: ${{ github.workspace }}/.h1
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: 'pip'}
+      - run: pip install -r requirements.txt numpy==2.4.6
+      - uses: actions/cache/restore@v4
+        with: {path: .dukas, key: 'dukas-v1-x', restore-keys: dukas-v1-}
+      - uses: actions/cache/restore@v4
+        with: {path: .h1, key: 'dukash1-v1-x', restore-keys: dukash1-v1-}
+      - run: |
+          cd engine && python - <<'P'
+          import datetime, numpy as np, dukascopy as D, scene_study2 as Z
+          src = D.Source()
+          for y, m in ((2004,3),(2005,3),(2006,3),(2007,8),(2008,3),(2009,3),(2010,3),(2011,8),(2012,3),(2013,3),(2015,8),(2018,3),(2020,3),(2022,8),(2024,3),(2025,5),(2026,8)):
+              raw = open(Z.path("USD_JPY", y, m), "rb").read(); h = {t: v for t, *v in Z.decode(raw, "USD_JPY", y, m)}
+              G = {}
+              for d in range(3, 24):
+                  G.update(src._aggregate("USD_JPY", [datetime.date(y, m, d)], "1hour", lambda t: True))
+              dif = {s: [] for s in (-3600000, 0, 3600000)}
+              for s in dif:
+                  for t, v in G.items():
+                      if t + s in h: dif[s].append([a - b for a, b in zip(h[t + s], v)])
+              a = np.array(dif[0]) if dif[0] else np.zeros((1, 3))
+              print(y, m, "分足から", len(G), "時間足", len(h), "同じ時刻", len(dif[0]), "違い", int((abs(a) > 1e-6).any(1).sum()), "高安終の平均差(pips)", (a.mean(0) * 100).round(2), "最大", (abs(a).max(0) * 100).round(1),
+                    "ずらした時の終値の差", {k // 3600000: round(float(np.abs(np.array(v)[:, 2]).mean() * 100), 2) for k, v in dif.items() if v}, "例", sorted(h)[:1], sorted(G)[:1], flush=True)
+          P
