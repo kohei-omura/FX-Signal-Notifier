@@ -60,16 +60,32 @@ jobs:
             git checkout -- . && git clean -fdq -- data
           fi
           # 通知は前ステップで送信済み。状態保存(status.json)が競合しても“失敗にしない”。
-          # 競合時はアプリ側(リモートのpositions.json=追加/決済)を優先し、今回の保存は見送る（次回再生成）。
+          # 競合時はアプリ側(リモートのpositions.json=追加/決済)を優先する。
+          # 以前は今回の保存ごと見送っていたので「何を送ったか」の記録が巻き戻り、同じ通知が次の回にもう一度届いた
+          # （2026-12-23 15:05 と 15:06 の維持率106% など）。今は positions.json 以外の状態を取っておき、
+          # リモートの上に書き戻してから保存する。
+          KEEP=$(mktemp -d)
+          for f in $(git show --name-only --format= HEAD -- data); do
+            [ "$f" = "data/positions.json" ] && continue
+            if [ -f "$f" ]; then mkdir -p "$KEEP/$(dirname "$f")"; cp "$f" "$KEEP/$f"; fi
+          done
           for i in 1 2 3; do
             git fetch origin "${GITHUB_REF_NAME}"
-            # rebaseでは -X ours = 取り込み先(リモート)側を優先＝アプリの編集を保護
-            if git rebase -X ours "origin/${GITHUB_REF_NAME}"; then
+            # 重ならない変更だけそのまま重ねる。以前の -X ours は、重なった所をリモート側で黙って上書きしていたため、
+            # status.json の「送った通知の記録」が前の回の物に戻り、同じ通知がもう一度届いていた。
+            # 重なった時は下（else）で、positions.json はアプリ側のまま、ほかの状態はこの回の物で保存する。
+            if git rebase "origin/${GITHUB_REF_NAME}"; then
               if git push origin "HEAD:${GITHUB_REF_NAME}"; then
                 echo "pushed"; exit 0
               fi
             else
               git rebase --abort 2>/dev/null || true
+              git reset --hard "origin/${GITHUB_REF_NAME}"
+              # 通知の記録などの状態だけをリモートの上に書き戻す（positions.json はアプリ側のまま）
+              (cd "$KEEP" && find data -type f) | while read -r f; do mkdir -p "$(dirname "$f")"; cp "$KEEP/$f" "$f"; git add -- "$f"; done
+              if git diff --staged --quiet; then echo "conflict: nothing to keep"; exit 0; fi
+              git commit -m "auto: update state (kept after conflict) [skip ci]"
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed (kept after conflict)"; exit 0; fi
               git reset --hard "origin/${GITHUB_REF_NAME}"
               echo "::warning::conflict: skip state save this cycle (regenerates next run)"; exit 0
             fi

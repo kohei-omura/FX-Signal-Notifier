@@ -22,7 +22,35 @@ def _read(name):
         return {}
 
 
-def build_digest(learn, bt, news, today=None):
+FWD_DAYS = 90            # 前向き検証（実際の合図をサーバーで追った結果）を見る期間
+GAP_MODES = ("mtf", "swing", "day")
+MODE_LABEL = {"mtf": "上位足", "swing": "スイング", "day": "デイ", "scalp": "スキャル", "gotobi": "五十日"}
+
+
+def gap_lines(fwd, bt, today):
+    """検証（5年）と前向き検証（直近90日）の1回平均Rを並べる（2026-12-27）。
+       スイングは5年 +0.01R なのに前向きは -0.18R だった。差が大きいモードは、検証が実際より甘い
+       （約定の遅れ・スプレッド・合図の取り方の違い）か、相場が変わったかのどちらかなので、毎週見えるようにする。"""
+    closes = ((fwd or {}).get("closes") or {}).values()
+    since_ms = datetime.datetime.combine(today - datetime.timedelta(days=FWD_DAYS), datetime.time(),
+                                         tzinfo=JST).timestamp() * 1000
+    out = []
+    for m in GAP_MODES:
+        rs = [c.get("R") for c in closes
+              if c.get("mode") == m and c.get("R") is not None and (c.get("closed") or 0) >= since_ms]
+        h = ((((bt or {}).get("hist5") or {}).get(m) or {}).get("advice") or {}).get("all") or {}
+        if not rs or h.get("avg_r") is None:
+            continue
+        avg = sum(rs) / len(rs)
+        out.append(f"  {MODE_LABEL.get(m, m)}: 前向き {len(rs)}回 {avg:+.2f}R ／ 5年検証 {h['avg_r']:+.2f}R"
+                   f"（差 {avg - h['avg_r']:+.2f}R）")
+    if not out:
+        return []
+    return ["", f"🔍 検証と実際の差（直近{FWD_DAYS}日の前向き検証 vs 5年検証・1回平均）"] + out + [
+        "  差がマイナスに大きいモードは、検証より実際が悪い。運用に使うかを見直す目安です"]
+
+
+def build_digest(learn, bt, news, today=None, fwd=None):
     """(件名, 本文) を返す。"""
     today = today or datetime.datetime.now(JST).date()
     items = (learn or {}).get("items") or []
@@ -60,6 +88,7 @@ def build_digest(learn, bt, news, today=None):
         lines.append("  " + " ／ ".join(f"{L.get(k, k)} {len(v)}件 {sum(v):+.1f}R" for k, v in modes.items()))
     else:
         lines.append("  記録簿に先週の取引はありません（建てたらアプリの「＋追加」で登録）")
+    lines += gap_lines(fwd, bt, today)
     # 今週の注意日（月初・重要指標）
     evs = []
     for e in (news or {}).get("events") or []:
@@ -85,7 +114,8 @@ def build_digest(learn, bt, news, today=None):
 
 
 def main():
-    subject, body = build_digest(_read("learnings.json"), _read("backtest.json"), _read("news_blackout.json"))
+    subject, body = build_digest(_read("learnings.json"), _read("backtest.json"), _read("news_blackout.json"),
+                                 fwd=_read("forward_close.json"))
     print(subject); print(body)
     if os.environ.get("DIGEST_DRY_RUN"):
         return 0

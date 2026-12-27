@@ -117,8 +117,14 @@ export default {
   },
 
   // Cron Trigger(5分)がここを呼ぶ → GitHub Actionを起動
+  // 以前は起動の結果を捨てていたので、GH_PAT の期限切れなどで起動に失敗しても気づけなかった。
+  // 結果をログに残す（Cloudflare の Workers → fx-navi → Logs で見られる）。止まった時のメールは
+  // GitHub 側の Notifier Watchdog（.github/workflows/watchdog.yml）が送る。
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(dispatchWorkflow(env));
+    ctx.waitUntil(dispatchWorkflow(env).then(res => {
+      if (res.ok) console.log("cron dispatch ok");
+      else console.error("cron dispatch failed", res.status, String(res.detail || "").slice(0, 300));
+    }).catch(e => console.error("cron dispatch error", String(e))));
   }
 };
 

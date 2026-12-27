@@ -1,0 +1,27 @@
+name: Notifier Watchdog
+
+# 5分ごとの通知（Cloudflare Worker → FX Signal Notifier）が止まったら、メールで1回知らせる。
+# Worker とは別の起動元（GitHub の定期実行）から見張るので、Worker 側が止まっていても届く。
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check status.json freshness
+        env:
+          GMAIL_ADDRESS:      ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO:            ${{ secrets.MAIL_TO }}
+        run: python engine/watchdog.py

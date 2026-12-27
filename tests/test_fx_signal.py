@@ -8545,6 +8545,32 @@ class MarginRatioTest(RunTestCase):
         self.assertFalse(ok["over"]); self.assertTrue(full["over"]); self.assertEqual(full["max"], 0)
         self.assertIsNone(none); self.assertEqual((dup, closed, other), (1, 0, 0))
 
+    def test_lot_typo_is_blocked_on_screen(self):
+        """2026-12-22 の実例: 資金78,546円の時に GBP/JPY を 78,546通貨で登録できてしまい、維持率12%の警告になった。"""
+        import shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node が無い")
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        cut = lambda a: src[src.index(f"// {a}-BEGIN"):src.index(f"// {a}-END")]
+        with open(os.path.join(ROOT, "data", "risk_rules.json"), encoding="utf-8") as f:
+            rules = f.read()
+        code = ("const RISK_RULES=" + rules + ";" + cut("LOTCAP") + cut("LOTCHECK") + """
+          const PL={eq:78546,plFx:0,plCa:0,used:0};
+          console.log(JSON.stringify([lotPhysical(78546,206.5,PL,25),lotPhysical(9000,206.5,PL,25),
+            lotPhysical(12000,206.5,PL,25),lotPhysical(30000,206.5,PL,25),lotPhysical(1000,206.5,{eq:0},25)]));""")
+        typo, ok, over_cap, impossible, none = json.loads(
+            subprocess.run([node, "-e", code], capture_output=True, text=True, check=True).stdout)
+        self.assertTrue(typo["block"]); self.assertIn("同じ数字", typo["why"])
+        self.assertFalse(ok["block"])
+        self.assertFalse(over_cap["block"], "上限超えでも建てられる数量は、今までどおり確認で通す")
+        self.assertTrue(impossible["block"])
+        self.assertIsNone(none)
+        j = src.index("async function addPos(")
+        body = src[j:j + 7500]
+        self.assertLess(body.index("lotPhysical("), body.index("ghGet("), "保存した後に確かめている")
+
     def test_guards_on_screen(self):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
             src = f.read()
@@ -9629,3 +9655,132 @@ class ReportPageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class RepeatNotifyTest(unittest.TestCase):
+    """同じ建玉に同じ通知を繰り返さない（2026-12-23 AUD/JPY の利確検討10通、12/24 USD/JPY のSL到達4通）。"""
+
+    def setUp(self):
+        for name in ("score_pair", "position_advice", "position_pl", "mtf_view", "_now_jst"):
+            self.addCleanup(setattr, F, name, F.__dict__[name])
+        F.score_pair = lambda sym, oh=None: {"score": 0.5, "atr": 0.1}
+        self.adv = {"level": "watch", "label": "🟡 利確検討", "reason": "シグナル弱化(テクニカル+0.26/新規基準0.45未満)",
+                    "mfe": None}
+        F.position_advice = lambda p, t, sc, mfe=None: dict(self.adv)
+        F.position_pl = lambda p, t: {"symbol": p["symbol"], "side": p["side"], "entry": 105.113,
+                                      "current": 105.119, "pips": 0.6, "yen": 42}
+        F.mtf_view = lambda sym: {"na": True}
+        self.now = datetime.datetime(2026, 12, 23, 9, 0, tzinfo=F.JST)
+        F._now_jst = lambda: self.now
+
+    def _run(self, prev):
+        data = {"positions": [{"id": "p1", "symbol": "AUD_JPY", "side": "long", "entry": 105.113,
+                               "status": "open", "mode": "swing"}]}
+        return F.check_positions(data, {"AUD_JPY": {"bid": 105.119, "ask": 105.13}}, {"p1": prev},
+                                 market_open=False)
+
+    def test_watch_once_then_quiet_while_flapping(self):
+        mail, line, adv, ev = self._run({"adv_level": "hold"})
+        self.assertEqual(len(mail), 1)
+        notified = adv["p1"]["notified"]
+        self.assertIn("watch", notified)
+        # ホールドに戻ってまた利確検討になっても、4時間以内は送らない
+        self.now += datetime.timedelta(minutes=30)
+        mail, line, adv, ev = self._run({"adv_level": "hold", "notified": notified})
+        self.assertEqual(mail, [])
+        self.assertEqual(adv["p1"]["level"], "watch", "画面の判定は今までどおり更新する")
+        # 4時間たてば、もう一度だけ送る
+        self.now += datetime.timedelta(minutes=F.NOTIFY_WATCH_GAP_MIN)
+        mail, line, adv, ev = self._run({"adv_level": "hold", "notified": notified})
+        self.assertEqual(len(mail), 1)
+
+    def test_sl_hit_only_once(self):
+        self.adv = {"level": "cut", "label": "🛑 損切り推奨", "reason": "SL到達", "mfe": None}
+        mail, line, adv, ev = self._run({"adv_level": "watch"})
+        self.assertEqual(len(mail), 1)
+        notified = adv["p1"]["notified"]
+        self.now += datetime.timedelta(hours=8)
+        mail, line, adv, ev = self._run({"adv_level": "watch", "notified": notified})
+        self.assertEqual(mail, [], "SL到達は1つの建玉につき1回")
+
+    def test_news_watch_is_per_event(self):
+        self.adv = {"level": "watch", "label": "🟡 利確検討", "reason": "まもなく重要指標（BOJ Gov Ueda Speaks/約4分後）",
+                    "mfe": None}
+        mail, line, adv, ev = self._run({"adv_level": "hold", "notified": {"watch": 1}})
+        self.assertEqual(len(mail), 1, "指標前の利確検討は、ふつうの利確検討とは別に送る")
+
+    def test_keys(self):
+        self.assertEqual(F.notify_key({"level": "cut", "label": "🛑 損切り推奨", "reason": "SL到達"}), "cut:hit")
+        self.assertEqual(F.notify_key({"level": "take", "label": "🎯 TP接触（要確認）", "reason": "x", "touched": True}),
+                         "take:hit")
+        self.assertIsNone(F.notify_key({"level": "watch", "label": "🟡 様子見", "reason": "明確なサインなし"}))
+        self.assertTrue(F.notify_due("cut:hit", {}, 0))
+        self.assertFalse(F.notify_due("cut:hit", {"cut:hit": 0}, 10 ** 12))
+
+    def test_the_state_survives_to_the_next_run(self):
+        with open(os.path.join(ROOT, "engine", "fx_signal.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('"notified": op.get("notified")', src)
+        self.assertIn('"notified":adv.get("notified")', src)
+
+
+class MaintenanceSkipTest(unittest.TestCase):
+    """GMOのメンテナンス中（ERR-5201）は、検証を「失敗」ではなく「見送り」にする（Long Backtest の失敗7回はすべて土曜）。"""
+
+    def tearDown(self):
+        mock_api.fail_mode = None
+        F.API_MAINTENANCE[0] = False
+        F._fail_streak[0] = 0
+
+    def test_api_marks_maintenance(self):
+        F.API_MAINTENANCE[0] = False
+        mock_api.fail_mode = lambda url, params: mock_api.Resp(
+            {"status": 5, "messages": [{"message_code": "ERR-5201", "message_string": "MAINTENANCE. Please wait for a while"}]})
+        with mock.patch.object(F.time, "sleep", lambda s: None):
+            self.assertIsNone(F.api_get("/v1/klines", {"symbol": "USD_JPY"}, retries=1, quiet=True))
+        self.assertTrue(F.API_MAINTENANCE[0])
+
+    def test_backtest_exits_zero_in_maintenance(self):
+        with open(os.path.join(ROOT, "engine", "backtest.py"), encoding="utf-8") as f:
+            src = f.read()
+        i = src.index("どのモードも集計できませんでした")
+        self.assertIn("F.API_MAINTENANCE[0]", src[i - 400:i])
+        self.assertIn("sys.exit(0)", src[i - 400:i])
+
+
+class WatchdogTest(unittest.TestCase):
+    """通知が止まったら1回だけ知らせる見張り。"""
+
+    def test_age_and_window(self):
+        import watchdog as W
+        now = datetime.datetime(2026, 12, 18, 20, 40, tzinfo=W.JST)
+        self.assertAlmostEqual(W.status_age_min({"generated_at": "2026-12-18 20:00 JST"}, now), 40)
+        self.assertIsNone(W.status_age_min({}, now))
+        self.assertFalse(W.should_alert(10))
+        self.assertTrue(W.should_alert(W.STALE_MIN))
+        self.assertTrue(W.should_alert(W.STALE_MIN + W.WINDOW_MIN - 1))
+        self.assertFalse(W.should_alert(W.STALE_MIN + W.WINDOW_MIN), "同じ停止で何度も送らない")
+        self.assertFalse(W.should_alert(None))
+
+    def test_window_covers_the_schedule(self):
+        import watchdog as W
+        with open(os.path.join(ROOT, ".github", "workflows", "watchdog.yml"), encoding="utf-8") as f:
+            wf = f.read()
+        every = int(re.search(r"cron: '\*/(\d+) ", wf).group(1))
+        self.assertGreaterEqual(W.WINDOW_MIN, every, "見張りの間隔より窓が狭いと、止まっても知らせが出ないことがある")
+
+
+class DigestGapTest(unittest.TestCase):
+    def test_gap_lines(self):
+        import weekly_digest as W
+        today = datetime.date(2026, 12, 27)
+        ms = datetime.datetime(2026, 12, 20, tzinfo=W.JST).timestamp() * 1000
+        old = datetime.datetime(2026, 6, 1, tzinfo=W.JST).timestamp() * 1000
+        fwd = {"closes": {"a": {"mode": "swing", "R": -1.0, "closed": ms}, "b": {"mode": "swing", "R": 0.6, "closed": ms},
+                          "c": {"mode": "swing", "R": 5.0, "closed": old}}}
+        bt = {"hist5": {"swing": {"advice": {"all": {"avg_r": 0.01}}}}}
+        lines = W.gap_lines(fwd, bt, today)
+        self.assertIn("  スイング: 前向き 2回 -0.20R ／ 5年検証 +0.01R（差 -0.21R）", lines)
+        self.assertEqual(W.gap_lines({}, bt, today), [])
+        subj, body = W.build_digest({}, bt, {}, today=today, fwd=fwd)
+        self.assertIn("検証と実際の差", body)

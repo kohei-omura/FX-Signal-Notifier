@@ -1366,6 +1366,10 @@ def main():
                 print(f"      前半で最良の{lab} {best}: "
                       f"前半{f_['avg_r']:+.3f}(n={f_['n']}) → 後半{s_['avg_r']:+.3f}(n={s_['n']})")
     if not out["modes"] and not out.get("long") and MODES != ["review"]:
+        if F.API_MAINTENANCE[0]:
+            # GMOのメンテナンス中で足が取れなかっただけ。前回の結果を残して見送り、失敗の通知は出さない
+            print("::warning::GMOのAPIがメンテナンス中のため、今回の検証は見送りました（既存の backtest.json は残します）")
+            sys.exit(0)
         print("[ERROR] どのモードも集計できませんでした（既存の backtest.json は残します）",
               file=sys.stderr)
         sys.exit(1)

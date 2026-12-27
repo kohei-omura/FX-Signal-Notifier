@@ -1077,6 +1077,10 @@ async function addPos(){if(POS_BUSY){toast('保存中です。少し待ってく
   const _dup=sameOpen(POS&&POS.positions,pos);
   if(_dup.length&&!confirm('同じ建玉がもう登録されています（'+sym.replace('_','/')+' '+(side==='long'?'買い':'売り')+' '+entry+'・'+lot.toLocaleString()+'通貨）。\n\n'
     +'GMOで本当に2つ約定した時だけ OK を押してください。')){toast('追加をやめました');return;}
+  // 入力ミスは止める（2026-12-22 GBP/JPY を資金と同じ数字 78,546通貨で登録し、維持率12%の警告が出た）。
+  // GMOの25倍でも建てられない数量は約定していないはずなので、確認ではなく登録させない。資金の設定が古い時は先に資金を直す
+  const _ph=lotPhysical(lot,entry,pool(),RISK.lev||25);
+  if(_ph&&_ph.block){alert('⛔ この数量は登録できません\n\n'+_ph.why+'\n\n数量（通貨）を確かめて入れ直してください。資金の設定が古い時は、先に ⚙ で資金を直してください。');return;}
   const _lc=lotCheck(lot,entry,pool(),RISK.lev||25);
   if(_lc&&_lc.over&&!confirm('⚠️ 数量が上限を超えています\n\n'
     +'この建玉を足すと 資金の'+(isFinite(_lc.eff)?_lc.eff.toFixed(1):'—')+'倍・維持率 約'+Math.round(_lc.rate)+'%。\n'
@@ -3690,6 +3694,12 @@ function lotCheck(lot,price,PL,lev){const v=PL.eq+PL.plFx+PL.plCa;
   const need=PL.used+lot*price/lev,max=lotCap(0,0,PL.eq,price,PL.used,v,Object.assign({},RISK_RULES,{leverage:lev})).by_lev;
   return{rate:v/need*100,eff:v>0?need*lev/v:Infinity,max,over:lot>max};}
 function sameOpen(list,q){return(list||[]).filter(p=>(p.status||'open')==='open'&&p.symbol===q.symbol&&(p.side||'long')===q.side&&+p.entry===+q.entry&&+p.lot===+q.lot);}
+// 入力ミスの見分け。数量が資金と同じ数字、または25倍の証拠金でも建てられない数量（設定のずれを見込んで1.5倍まで許す）
+function lotPhysical(lot,price,PL,lev){if(!PL||!PL.eq||!(lot>0)||!(price>0))return null;
+  const v=PL.eq+(PL.plFx||0)+(PL.plCa||0),room=Math.max(0,v-(PL.used||0)),phys=Math.floor(room*lev/price/1000)*1000;
+  if(Math.round(lot)===Math.round(PL.eq)&&lot>phys)return{block:true,phys,why:'数量 '+lot.toLocaleString()+'通貨が、資金 '+Math.round(PL.eq).toLocaleString()+'円と同じ数字です（資金を数量の欄に入れていませんか）。'};
+  if(lot>phys*1.5)return{block:true,phys,why:'数量 '+lot.toLocaleString()+'通貨は、今の資金では'+lev+'倍の証拠金でも建てられません（建てられるのは約'+phys.toLocaleString()+'通貨まで）。'};
+  return{block:false,phys};}
 // LOTCHECK-END
 // 追加フォームの内容を足すと、同じ向き（または全部）の損切り額の合計が上限を超えるか。保有が無い・SL幅が分からない時は null
 function formBias(){const sym=$('#f_sym').value,side=$('#f_side').value,m=$('#f_mode').value,lot=parseInt($('#f_lot').value||'0',10),b=biasOf(side);

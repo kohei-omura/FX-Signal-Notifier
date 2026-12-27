@@ -280,6 +280,9 @@ def _session():
 
 API_BREAKER_AFTER = 5     # 連続でこの回数コケたらAPI全体がダメとみなし、以降は1発勝負にする
 _fail_streak = [0]
+# GMOのメンテナンス中（ERR-5201）に当たったか。毎週土曜の朝などのメンテ中に検証を回すと、
+# 足が1本も取れずに「失敗」になっていた（Long Backtest の失敗7回はすべて土曜）。呼び出し側が見て「見送り」にする
+API_MAINTENANCE = [False]
 
 
 def api_get(path, params=None, retries=3, timeout=API_TIMEOUT, quiet=False):
@@ -310,6 +313,8 @@ def api_get(path, params=None, retries=3, timeout=API_TIMEOUT, quiet=False):
                 # status も messages も無い想定外の応答は、中身そのものを残さないと後で追えない
                 detail = j.get("messages") if j.get("messages") is not None else j
                 last = f"status={j.get('status')} {str(detail)[:120]}"
+                if "ERR-5201" in str(detail) or "MAINTENANCE" in str(detail).upper():
+                    API_MAINTENANCE[0] = True
         except Exception as e:
             last = f"{type(e).__name__}: {e}"
         if n < retries:
@@ -3380,7 +3385,8 @@ def load_prev_state():
                                  "basis": op.get("basis"), "lock_r": op.get("lock_r"),
                                  "overstay": op.get("overstay"), "oversize": op.get("oversize"), "ext": op.get("ext"),
                                  "ext_tp": op.get("ext_tp"), "ext_sl": op.get("ext_sl"),
-                                 "evi": op.get("evi"), "sell": op.get("sell")}
+                                 "evi": op.get("evi"), "sell": op.get("sell"),
+                                 "notified": op.get("notified")}
     except Exception:
         pass
     return out
@@ -3717,6 +3723,45 @@ def decide_watch(adv, p, info, side, prev):
         adv.update(level="hold", label="🟢 保有", reason="売却の合図はまだです。OCOのまま持ってください")
 
 
+# ===== 同じ建玉への同じ通知を繰り返さない（2026-12-27） =====
+# 判定は「前回と段階(level)が変わったら送る」だった。含み損益が0付近を行き来すると
+# 🟡利確検討 ⇄ 🟢ホールド が5分ごとに入れ替わり、12/23 の AUD/JPY には「シグナル弱化」が10通届いた。
+# 12/24 の USD/JPY も、SL到達後に価格がSL前後を行き来して「🛑損切り推奨（SL到達）」が4通届いた。
+# そこで、建玉ごとに「何を送ったか」を status.json に残し、
+#   ・TP/SLの到達・接触（take/cut の到達系）… 1つの建玉につき1回だけ
+#   ・早めの🎯/🛑（到達ではない合図）……… 同じ合図は1回だけ（理由が違えば送る）
+#   ・🟡利確検討（重要指標の前を除く）……… 前回から NOTIFY_WATCH_GAP_MIN 分たつまで送らない
+#   ・🟡利確検討（まもなく重要指標）………… 指標ごとに1回
+# とする。画面の表示（status.json の adv_*）は今までどおり毎回更新する。
+NOTIFY_WATCH_GAP_MIN = 240
+
+
+def notify_key(adv):
+    """送った通知を覚えるための鍵。同じ鍵の通知は notify_due の決まりで間引く。"""
+    lv, label, reason = adv.get("level"), adv.get("label") or "", adv.get("reason") or ""
+    if lv in ("take", "cut"):
+        if adv.get("touched") or adv.get("hit_tp") or "到達" in reason or "接触" in reason:
+            return f"{lv}:hit"
+        return f"{lv}:{reason[:24]}"
+    if "利確検討" in label:
+        if "重要指標" in reason:
+            return "watch:news:" + reason.split("/")[0][:40]
+        return "watch"
+    return None
+
+
+def notify_due(key, notified, now_ms):
+    """鍵 key の通知を今送ってよいか。notified は {鍵: 送った時刻(ms)}。"""
+    if not key:
+        return True
+    last = (notified or {}).get(key)
+    if last is None:
+        return True
+    if key == "watch":
+        return now_ms - last >= NOTIFY_WATCH_GAP_MIN * 60_000
+    return False
+
+
 def check_positions(data, ticker, prev_state=None, stats=None, market_open=True):
     """保有ポジションを評価して通知メッセージと判定マップを返す。
        戻り値は (mail_msgs, line_msgs, advice_map, pos_events)。
@@ -3844,6 +3889,15 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
             changed = prev_level != adv["level"]
             # 「利確検討(watch)」のうち“利確検討”ラベルだけ拾う（“様子見/明確なサインなし”は除外＝ノイズ抑制）
             is_watch_actionable = adv["level"] == "watch" and "利確検討" in adv["label"]
+            notified = dict(prev.get("notified") or {})
+            adv["notified"] = notified
+            nkey = notify_key(adv) if (adv["level"] in ("take", "cut") or is_watch_actionable) else None
+            now_ms = int(_now_jst().timestamp() * 1000)
+            if changed and nkey and not notify_due(nkey, notified, now_ms):
+                print(f"[INFO] {info['symbol']} 同じ通知を送り済みのため省略: {adv['label']} {adv['reason']}")
+                changed = False
+            if changed and nkey:
+                notified[nkey] = now_ms
             if changed and (adv["level"] in ("take", "cut") or is_watch_actionable):
                 mtag = f"[{adv.get('mode', MODE)}] "
                 body = (f"{adv['label']} {mtag}{info['symbol']} ({'買い' if side=='long' else '売り'})\n"
@@ -4510,7 +4564,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
                            "basis_label":adv.get("basis_label"), "lock_r":adv.get("lock_r"),
                            "evi":adv.get("evi"), "sell":adv.get("sell"),
                            "overstay":adv.get("overstay"), "oversize":adv.get("oversize"), "ext":adv.get("ext"),
-                           "ext_tp":adv.get("ext_tp"), "ext_sl":adv.get("ext_sl")})
+                           "ext_tp":adv.get("ext_tp"), "ext_sl":adv.get("ext_sl"),
+                           "notified":adv.get("notified")})
             open_pos.append(op)
         elif p.get("status") == "closed":
             closed_pos.append({k:p.get(k) for k in
