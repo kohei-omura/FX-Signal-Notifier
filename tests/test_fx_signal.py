@@ -9894,6 +9894,31 @@ class SceneStudy2Test(unittest.TestCase):
         self.assertEqual(self.Z.decode(raw, "EUR_USD", 2024, 3), [(1709251200000, 1.302, 1.299, 1.301)]); self.assertEqual(self.Z.decode(b"", "EUR_USD", 2024, 3), [])
         self.assertEqual(len(self.Z.MONTHS), 276)
 
+    def test_only_months_before_listing_may_be_missing(self):
+        import shutil, tempfile
+        Z = self.Z; d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        with mock.patch.object(Z, "DIR", d):
+            os.makedirs(os.path.join(d, "NZD_JPY")); put = lambda y, m, e="": open(Z.path("NZD_JPY", y, m) + e, "w").close()
+            for y, m in Z.MONTHS:
+                put(y, m, ".none" if y < 2006 else "")
+            self.assertEqual(Z.available("NZD_JPY")[0], (2006, 1)); self.assertEqual(len(Z.available("NZD_JPY")), 276 - 25)
+            os.remove(Z.path("NZD_JPY", 2004, 5) + ".none")                       # 404 と確かめていない月は、認めない
+            self.assertRaises(SystemExit, Z.available, "NZD_JPY"); put(2004, 5, ".none")
+            os.remove(Z.path("NZD_JPY", 2015, 5)); put(2015, 5, ".none")          # 途中の抜けは、404 でも止める
+            self.assertRaises(SystemExit, Z.available, "NZD_JPY"); put(2015, 5)
+            for m in range(1, 13):
+                os.remove(Z.path("NZD_JPY", 2006, m)); put(2006, m, ".none")      # 始まりが遅すぎても止める
+            self.assertRaises(SystemExit, Z.available, "NZD_JPY"); self.assertRaises(SystemExit, Z.available, "CAD_JPY")
+
+    def test_group_starts_when_all_pairs_are_listed(self):
+        np, S, Z = self.np, self.S, self.Z; n = 3000; r = np.random.default_rng(2); t = np.arange(n) * 3600000.0 + S.year_ms(2020); b = {}
+        for i, name in enumerate(Z.GROUPS["yen"]):
+            c = np.exp(np.cumsum(r.standard_normal(n) * .0005)) * 90; k = 1200 if i == 0 else 0
+            b[name] = (t[k:], (c * 1.0005)[k:], (c * .9995)[k:], c[k:])
+        z = Z.make("yen", b); self.assertTrue(np.isfinite(z).all())
+        for i in range(3):
+            self.assertGreaterEqual(z[z[:, 1] == i, 0].min(), t[1200], "ほかの通貨の動きが無い間は、場面にしない"); self.assertGreater((z[:, 1] == i).sum(), 100)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

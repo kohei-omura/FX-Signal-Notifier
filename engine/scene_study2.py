@@ -21,6 +21,9 @@
      【照合の基準の訂正 2026-12-28。検証の結果を見る前】最初の照合は 2005年3月 が合わずに止まった。17か月を調べると、2013年以降は完全に一致、
      2007〜2012年は数%の足が少し違うだけ、2004〜2006年は終値が平均で約1pips違う（先方の元データが違う）。2006年以前は学習だけに使うので、
      基準を「2013年以降の3か月は99.5%以上一致、2004年と2010年は終値の差の平均が2pips以下」に直した。方法・合格の条件は変えていない
+     【配信前の月の扱い 2026-12-28。検証の結果を見る前】NZD/JPY は2005年まで、CAD/JPY は2004年9月まで、先方にデータ自体が無い（404）。
+     学習だけに使う期間なので、その通貨の配信が始まる前の月だけ飛ばす（円の組の学習は、3つがそろう2006年から始まる）。
+     途中の月が抜けている時と、2007年より後に始まる時は、今までどおり止める
 """
 import datetime, json, lzma, math, os, struct, sys
 
@@ -42,6 +45,14 @@ def path(sym, y, m):
     return os.path.join(DIR, sym, f"{y}_{m:02d}.bi5")
 
 
+def available(sym):
+    """使える月の一覧。先方に無い月(.none)は、配信が始まる前だけ認める。"""
+    have = [os.path.exists(path(sym, y, m)) for y, m in MONTHS]; k = have.index(True) if True in have else len(have)
+    if k == len(have) or not all(have[k:]) or MONTHS[k] >= (2007, 1) or not all(os.path.exists(path(sym, y, m) + ".none") for y, m in MONTHS[:k]):
+        raise SystemExit(f"{sym}: 1時間足がそろっていない")
+    return MONTHS[k:]
+
+
 def decode(raw, sym, y, m):
     if not raw:
         return []
@@ -59,7 +70,7 @@ def fetch(symbols, budget_min=100):
     """1本ずつ間をあけて取る。429 が来たら言われただけ待つ。戻り値=残り数"""
     import requests, time
     s, gate, end = requests.Session(), D._Gate(gap=0.7), time.monotonic() + budget_min * 60
-    jobs = [(x, y, m) for x in symbols for y, m in MONTHS if not os.path.exists(path(x, y, m))]; left = len(jobs); waits = 0
+    jobs = [(x, y, m) for x in symbols for y, m in MONTHS if not (os.path.exists(path(x, y, m)) or os.path.exists(path(x, y, m) + ".none"))]; left = len(jobs); waits = 0
     print("取る数", left, flush=True)
     for n, (x, y, m) in enumerate(jobs):
         for k in range(40):
@@ -72,6 +83,9 @@ def fetch(symbols, budget_min=100):
                 time.sleep(3); continue
             if r.status_code in (429, 503):
                 gate.throttled(D._retry_after(r)); waits += 1; continue
+            if r.status_code == 404:                                          # 先方に無い月。認めるかどうかは available が決める
+                os.makedirs(os.path.dirname(path(x, y, m)), exist_ok=True); open(path(x, y, m) + ".none", "w").close()
+                print("先方に無い", x, y, m, flush=True); gate.ok(); left -= 1; break
             if r.status_code != 200:
                 print("取れない", x, y, m, r.status_code, flush=True); break
             decode(r.content, x, y, m); os.makedirs(os.path.dirname(path(x, y, m)), exist_ok=True)
@@ -100,7 +114,7 @@ def check_source():
 # ---------- 場面 ----------
 def bars_of(name):
     raw = INVERT.get(name, name); rows = []
-    for y, m in MONTHS:
+    for y, m in available(raw):
         with open(path(raw, y, m), "rb") as f:
             rows += decode(f.read(), raw, y, m)
     t, h, l, c = np.array(sorted(set(rows)), float).T
@@ -179,7 +193,11 @@ def main(cmd, *a):
             f.write(f"left={left}\n")
     elif cmd == "scenes":
         for g in GROUPS:
-            z = make(g, {n: bars_of(n) for n in GROUPS[g]}); np.save(f"new_{g}.npy", z); print(g, "場面", len(z), "コストの中央値(R)", round(float(np.median(z[:, 6]) / S.SLIP), 4), "/pips")
+            b = {n: bars_of(n) for n in GROUPS[g]}; z = make(g, b)
+            for i, n in enumerate(GROUPS[g]):
+                first = lambda t: str(datetime.datetime.fromtimestamp(t / 1000, S.JST).date())
+                print(n, "足", len(b[n][0]), first(b[n][0][0]), "〜", first(b[n][0][-1]), "場面", int((z[:, 1] == i).sum()), "最初の場面", first(z[z[:, 1] == i, 0][0]))
+            np.save(f"new_{g}.npy", z); print(g, "場面", len(z), "コストの中央値(R)", round(float(np.median(z[:, 6]) / S.SLIP), 4), "/pips")
     elif cmd == "year":
         y, new = int(a[1]), [np.load(f"{a[0]}/new_{g}.npy") for g in GROUPS]
         r = [S.scene_year(z, y) for z in new]; np.save(f"r2_relearn_{y}.npy", np.concatenate([np.column_stack([q, np.full(len(q), i)]) for i, q in enumerate(r)]))
