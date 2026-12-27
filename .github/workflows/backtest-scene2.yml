@@ -1,0 +1,111 @@
+name: Backtest similar-scene AI on 9 unseen pairs (pre-registered)
+
+# 似た場面を探すAIを、まだ試していない9通貨ペアに当てる。決まりは engine/scene_study2.py の先頭（2026-12-28 に結果を見る前にコミット）。
+on:
+  workflow_dispatch:
+    inputs:
+      scene_run:
+        description: '4つの円ペアの場面（backtest-scene.yml の実行番号）'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: backtest-5y
+  cancel-in-progress: false
+
+env:
+  DUKAS_CACHE: ${{ github.workspace }}/.dukas
+
+jobs:
+  scenes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: 'pip'}
+      - run: pip install -r requirements.txt numpy==2.4.6
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dukas
+          key: dukas-v1-${{ github.run_id }}
+          restore-keys: dukas-v1-
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4          # 途中まで取れていれば、続きから
+        with:
+          path: .h1
+          key: dukash1-v1-${{ github.run_id }}
+          restore-keys: dukash1-v1-
+      - id: get
+        env:
+          HOUR_CACHE: ${{ github.workspace }}/.h1
+        run: |
+          mkdir -p .h1
+          python engine/scene_study2.py fetch
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .h1
+          key: dukash1-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: steps.get.outputs.left != '0'
+        run: |
+          echo "残り ${{ steps.get.outputs.left }}。全部そろわないうちは検証しない"
+          exit 1
+      - env:
+          HOUR_CACHE: ${{ github.workspace }}/.h1
+        run: python engine/scene_study2.py scenes
+      - uses: actions/upload-artifact@v4
+        with: {name: s2-scenes, path: 'new_*.npy', retention-days: 14}
+
+  year:
+    needs: scenes
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      max-parallel: 14          # 5分ごとの本番の通知が待たされないように、枠を残す
+      matrix:
+        y: [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: 'pip'}
+      - run: pip install -r requirements.txt numpy==2.4.6 scikit-learn
+      - uses: actions/download-artifact@v4
+        with: {name: s2-scenes, path: parts}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sc-scenes
+          path: parts
+          run-id: ${{ inputs.scene_run }}
+          github-token: ${{ github.token }}
+      - run: python engine/scene_study2.py year parts ${{ matrix.y }}
+      - uses: actions/upload-artifact@v4
+        with: {name: 's2-year-${{ matrix.y }}', path: 'r2_*.npy', retention-days: 14}
+
+  merge:
+    needs: year
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: 'pip'}
+      - run: pip install -r requirements.txt numpy==2.4.6
+      - uses: actions/download-artifact@v4
+        with: {pattern: s2-*, path: parts, merge-multiple: true}
+      - run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/scene_study2.py merge parts
+            git add data/backtest.json
+            git commit -m "auto: similar-scene AI on 9 unseen pairs (pre-registered) [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            sleep 5
+          done
+          exit 1

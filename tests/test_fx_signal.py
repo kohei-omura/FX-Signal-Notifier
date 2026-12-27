@@ -9859,6 +9859,42 @@ class SceneStudyTest(unittest.TestCase):
         self.assertEqual({m: v["pass"] for m, v in res.items()}, {"scene": True, "swing": False, "mtf": False, "day": False})
 
 
+class SceneStudy2Test(unittest.TestCase):
+    """engine/scene_study2.py: 逆数にした通貨の数え方、同じ取り方、ファイルの読み方。"""
+
+    def setUp(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy なし")
+        import scene_study as S, scene_study2 as Z
+        self.np, self.S, self.Z = np, S, Z
+
+    def test_cost_is_right_for_every_quote(self):
+        np, S, Z = self.np, self.S, self.Z; n = 1500; r = np.random.default_rng(0); t = np.arange(n) * 3600000.0 + S.year_ms(2020); b = {}
+        for name in Z.GROUPS["usd"]:
+            c = np.exp(np.cumsum(r.standard_normal(n) * .0005)) * 1.3
+            b[name] = (t, 1 / (c * .9995), 1 / (c * 1.0005), 1 / c) if name in Z.INVERT else (t, c * 1.0005, c * .9995, c)
+        z = Z.make("usd", b); self.assertEqual(S.SYMS[0], "USD_JPY", "差し替えた一覧を元に戻す"); self.assertIsInstance(S.SPREAD["USD_JPY"], float)
+        for name in ("EUR_USD", "CAD_USD"):
+            i = Z.GROUPS["usd"].index(name); q = z[z[:, 1] == i][0]; k = int(np.searchsorted(t, q[0])); c = b[name][3]; a = S.base(*b[name])[1][k]
+            want = 0.5 * 0.0001 * (c[k] ** 2 if name in Z.INVERT else 1) / (a * S.SL_ATR)                 # 0.5pips を、損切り幅で割った物
+            self.assertAlmostEqual(q[6], want, places=9)
+
+    def test_same_trades_as_the_first_study(self):
+        np, S, Z = self.np, self.S, self.Z; r = np.random.default_rng(1); n = 4000
+        z = np.column_stack([np.sort(r.uniform(S.year_ms(2009), S.year_ms(2013), n)), r.integers(0, 4, n), r.normal(size=n), r.normal(size=n), r.integers(1, 72, n), r.integers(1, 72, n), np.full(n, .01), r.normal(size=(n, 3))])
+        with mock.patch.object(S, "predict", lambda A, Y, B: B[:, :2]):
+            a = S.scene_year(z, 2012); te, p, pc = S.walk(z[:, 0], z[:, 7:], z[:, 2:4], 2012); b = Z.trades(z[te], p, max(0.0, np.percentile(pc.max(1), 90)))
+        self.assertGreater(len(a), 10); self.assertTrue(np.array_equal(a, b))
+
+    def test_monthly_file(self):
+        import lzma, struct
+        raw = lzma.compress(b"".join(struct.pack(">5if", *x) for x in ((0, 130000, 130100, 129900, 130200, 5.0), (3600, 1, 1, 1, 1, 0.0))), format=lzma.FORMAT_ALONE)
+        self.assertEqual(self.Z.decode(raw, "EUR_USD", 2024, 3), [(1709251200000, 1.302, 1.299, 1.301)]); self.assertEqual(self.Z.decode(b"", "EUR_USD", 2024, 3), [])
+        self.assertEqual(len(self.Z.MONTHS), 276)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
