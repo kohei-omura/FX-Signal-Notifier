@@ -1,0 +1,43 @@
+name: Record Tokyo-fix forward test (no notification)
+
+# 五十日でない日の「仲値前ドル買い」（08:00買い→09:55売り）を、本番の買値・売値で毎朝記録するだけ。
+# 通知・売買はしない。data/fix_forward.json を更新する。ルールは engine/fix_forward.py の先頭。
+
+on:
+  schedule:
+    - cron: '23 1 * * 1-5'   # 平日 10:23 JST（01:23 UTC）。09:55 の足が確定した後
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fix-forward
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - name: Record and push
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/fix_forward.py
+            git add data/fix_forward.json
+            if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+            git commit -m "auto: Tokyo-fix forward record [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then echo "pushed"; exit 0; fi
+            echo "push retry $i"; sleep 5
+          done
+          echo "push contended; skip"; exit 0
