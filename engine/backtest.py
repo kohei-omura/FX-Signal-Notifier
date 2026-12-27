@@ -1380,7 +1380,12 @@ def main():
     try:
         import review_trades
         out["trade_review"] = review_trades.run()
-        review_trades.report(out["trade_review"])
+        if F.PRIVATE_STATE == "ok":                 # 実際の取引の結果は非公開の場所へ
+            F.write_json(F.data_path("trade_review.json"), out["trade_review"])
+        else:
+            review_trades.report(out["trade_review"])
+        if F.PRIVATE_MODE == "only":
+            del out["trade_review"]
     except Exception as e:
         print(f"[WARN] 取引の答え合わせに失敗: {e}", file=sys.stderr)
     out = merge_previous(out, OUT)

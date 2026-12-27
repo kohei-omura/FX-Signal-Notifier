@@ -109,6 +109,10 @@ class RunTestCase(unittest.TestCase):
         F.LINE_QUOTA_FILE = p("line_quota.json")
         F.GOTOBI_SENT_FILE = p("gotobi_sent.json"); F.GOTOBI_DAYS_FILE = p("gotobi_days.json")
         F.MARGIN_SENT_FILE = p("margin_alert.json")
+        for _n in ("PRIVATE_ALERT_FILE", "STATUS_PRIVATE_FILE", "PRIVATE_STATE", "PRIVATE_MODE"):
+            self.addCleanup(setattr, F, _n, getattr(F, _n))
+        F.PRIVATE_ALERT_FILE = p("private_alert.json"); F.STATUS_PRIVATE_FILE = p("status_private.json")
+        F.PRIVATE_STATE, F.PRIVATE_MODE = "", "mirror"
         # 5年検証は実データ(backtest.json)に依存させない。使うテストだけが入れる。
         self.addCleanup(setattr, F, "_HIST5", F._HIST5); F._HIST5 = {}
         self.addCleanup(setattr, F, "_QUOTES", None)
@@ -5650,7 +5654,9 @@ class ToolsHarness:
         seed = ""
         if seed_trades is not None:
             seed = "__store['fxnavi_trades']=" + json.dumps(json.dumps(seed_trades, ensure_ascii=False)) + ";\n"
-        script = (TOOLS_STUB + seed + setup + "\n" + tools + "\n" + profit + "\n"
+        with open(os.path.join(ROOT, "priv.js"), encoding="utf-8") as f:          # 本物の priv.js を、画面と同じ形で先に読み込む
+            priv = "(function(module){\n" + f.read() + "\n})();var PRIV=window.PRIV;\n"
+        script = (TOOLS_STUB + priv + seed + setup + "\n" + tools + "\n" + profit + "\n"
                   + "(async function(){ var OUT=await (async function(){" + body + "})();"
                   + "console.log(JSON.stringify(OUT)); })().catch(function(e){ console.error(e&&e.stack||e); process.exit(1); });\n")
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
@@ -9651,6 +9657,160 @@ class ReportPageTest(unittest.TestCase):
         self.assertNotIn("setItem", js); self.assertNotIn("POST", js); self.assertNotIn("http", js)
         with open(os.path.join(ROOT, "data", "pro_report.json"), encoding="utf-8") as f:
             self.assertNotIn("equity", f.read())
+
+
+class PrivateStoreTest(RunTestCase):
+    """個人の記録を非公開リポジトリに置く仕組み（private_repo.py・split_status・priv.js）。本物の git で一連の流れを回す。"""
+
+    POS = {"id": "p1", "symbol": "USD_JPY", "side": "long", "entry": 158.5, "lot": 3000, "tp_pips": 20, "sl_pips": 10, "status": "open", "mode": "day"}
+
+    def setUp(self):
+        super().setUp()
+        import private_repo as R
+        self.R = R
+        self.root = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.root, True)
+        self.data, self.store = os.path.join(self.root, "data"), os.path.join(self.root, "private")
+        os.makedirs(self.data)
+        self.bare = os.path.join(self.root, "remote.git")
+        g = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd, check=True, capture_output=True, text=True)
+        self.git = g
+        g("init", "-q", "--bare", "-b", "main", self.bare); seed = os.path.join(self.root, "seed")
+        g("clone", "-q", self.bare, seed); self.write(os.path.join(seed, "README.md"), "x")
+        g("checkout", "-q", "-B", "main", cwd=seed); g("add", "-A", cwd=seed); g("commit", "-qm", "init", cwd=seed); g("push", "-q", "origin", "main", cwd=seed)
+        self.seed = seed; self.setmode("mirror")
+
+    def setmode(self, m):
+        self.write(os.path.join(self.data, "private.json"), {"mode": m})
+
+    def pub(self, n, obj=None):
+        p = os.path.join(self.data, n)
+        if obj is not None:
+            self.write(p, obj)
+        return self.R.read(p)
+
+    def prv(self, n):
+        return self.R.read(os.path.join(self.store, n))
+
+    def checkout(self):
+        shutil.rmtree(self.store, True); self.git("clone", "-q", self.bare, self.store)
+
+    def app_writes(self, name, obj):
+        """画面が、非公開リポジトリへ直接保存する。"""
+        self.git("pull", "-q", cwd=self.seed); self.write(os.path.join(self.seed, name), obj)
+        self.git("add", "-A", cwd=self.seed); self.git("commit", "-qm", "app", cwd=self.seed); self.git("push", "-q", "origin", "main", cwd=self.seed)
+
+    def cycle(self, run=True, state="success"):
+        """Actions の1回ぶん: 開く → エンジン → 保存。"""
+        shutil.rmtree(self.store, True)
+        if state == "success":
+            self.checkout()
+        st = self.R.open_store(self.root, self.store, state); m = self.R.mode(self.root)
+        base = self.store if st == "ok" else self.data
+        old = {n: getattr(F, n) for n in ("PRIVATE_STATE", "PRIVATE_MODE", "PRIVATE_DIR", "STATUS_FILE", "STATUS_PRIVATE_FILE", "POSITIONS_FILE",
+                                          "ENTRY_LOG_FILE", "MARGIN_SENT_FILE", "LINE_PENDING_FILE", "PRIVATE_ALERT_FILE")}
+        j = os.path.join
+        F.PRIVATE_STATE, F.PRIVATE_MODE, F.PRIVATE_DIR = st, m, self.store
+        F.STATUS_FILE, F.STATUS_PRIVATE_FILE, F.PRIVATE_ALERT_FILE = j(self.data, "status.json"), j(base, "status_private.json"), j(self.data, "private_alert.json")
+        F.POSITIONS_FILE, F.ENTRY_LOG_FILE, F.MARGIN_SENT_FILE, F.LINE_PENDING_FILE = (j(base, n) for n in ("positions.json", "entry_log.json", "margin_alert.json", "line_pending.json"))
+        F._WARNINGS.clear(); self.reset_caches()
+        try:
+            if run:
+                F.main()
+            merged = F.read_status() if run else None
+        finally:
+            for n, v in old.items():
+                setattr(F, n, v)
+        if st == "ok":
+            if m == "mirror":
+                self.R.mirror(self.root, self.store)
+            self.assertIsNotNone(self.R.push(self.store))
+        return st, merged
+
+    def test_mirror_then_only(self):
+        self.pub("positions.json", {"positions": [self.POS]}); self.pub("account.json", {"equity": 100000, "updated_at": "2026-12-27 20:00 JST"})
+        st, m = self.cycle()
+        self.assertEqual(st, "ok"); self.assertEqual(self.prv("positions.json"), self.pub("positions.json"), "初回は公開側から写す")
+        self.assertEqual(self.pub("status.json")["private"], "on"); self.assertEqual(len(self.pub("status.json")["open_positions"]), 1, "mirror の間は公開側も今までどおり")
+        self.assertEqual(self.pub("account.json")["equity"], 100000)
+        # 画面が非公開側に登録 → 次の回で見張りが始まり、公開側の写しにも入る
+        q = dict(self.POS, id="p2", symbol="AUD_JPY", entry=97.1)
+        self.app_writes("positions.json", {"positions": [self.POS, q]}); st, m = self.cycle()
+        self.assertEqual({p["id"] for p in m["open_positions"]}, {"p1", "p2"}); self.assertEqual(len(self.pub("positions.json")["positions"]), 2)
+        # 公開側を空にする段階
+        self.setmode("only"); self.pub("positions.json", {"positions": []}); st, m = self.cycle()
+        self.assertEqual((st, len(m["open_positions"])), ("ok", 2), "公開側が空でも見張りは続く")
+        s = json.dumps(self.pub("status.json"), ensure_ascii=False)
+        self.assertEqual(self.pub("status.json")["open_positions"], [])
+        for w in ('"risk":', '"margin"', "158.5", '"equity"', '"units"', "保有中", "p1"):
+            self.assertNotIn(w, s, f"公開の status.json に {w} が残っている")
+        self.app_writes("positions.json", {"positions": [dict(self.POS, status="closed", close_yen=-300)]}); st, m = self.cycle()
+        self.assertEqual((len(m["open_positions"]), len(m["closed_positions"])), (0, 1)); self.assertNotIn("close_yen", json.dumps(self.pub("status.json")))
+
+    def test_old_screen_writing_to_the_public_side_is_not_lost(self):
+        a, b, c = (dict(self.POS, id=i) for i in "abc")
+        self.pub("positions.json", {"positions": [a, b]}); self.cycle(run=False)
+        self.app_writes("positions.json", {"positions": [a, b, dict(self.POS, id="d")]})             # 新しい画面が d を登録
+        self.pub("positions.json", {"positions": [dict(a, status="closed"), c]})                      # 古い画面が a を決済・b を削除・c を登録
+        self.cycle(run=False); got = {p["id"]: p["status"] for p in self.prv("positions.json")["positions"]}
+        self.assertEqual(got, {"a": "closed", "d": "open", "c": "open"}); self.assertEqual(self.pub("positions.json"), self.prv("positions.json"))
+        self.setmode("only"); self.pub("positions.json", {"positions": [dict(self.POS, id="e")]}); self.cycle(run=False)
+        self.assertEqual({p["id"] for p in self.prv("positions.json")["positions"]}, {"a", "c", "d", "e"}); self.assertEqual(self.pub("positions.json"), {"positions": []})
+
+    def test_unreadable_store_is_never_treated_as_no_positions(self):
+        self.pub("positions.json", {"positions": [self.POS]}); self.cycle()
+        st, m = self.cycle(state="failure")
+        self.assertEqual((st, len(m["open_positions"])), ("fail", 1), "mirror の間は公開側の写しで見張る"); self.assertFalse([x for x in self.sent["line"] if "🚨" in x], "1回だけなら知らせない")
+        self.setmode("only"); self.pub("positions.json", {"positions": []})
+        st, m = self.cycle(state="failure")
+        al = [x for x in self.sent["line"] if "🚨 建玉の保管場所" in x]
+        self.assertEqual(len(al), 1); self.assertIn("見張り", al[0]); self.assertIn("止まっています", al[0]); self.assertEqual(self.pub("status.json")["private"], "error")
+        self.cycle(state="failure"); self.assertEqual(len([x for x in self.sent["line"] if "🚨 建玉の" in x]), 1, "6時間は繰り返さない")
+        st, m = self.cycle()
+        self.assertEqual(len(m["open_positions"]), 1, "直ったら、消えずに見張りが戻る"); self.assertTrue([x for x in self.sent["line"] if "また読める" in x])
+
+    def test_screen_wins_when_both_write(self):
+        self.pub("positions.json", {"positions": [self.POS]}); self.cycle(run=False); self.checkout()
+        self.app_writes("positions.json", {"positions": []}); self.write(os.path.join(self.store, "positions.json"), {"positions": [dict(self.POS, tp_pips=99)]})
+        self.R.push(self.store); self.checkout(); self.assertEqual(self.prv("positions.json"), {"positions": []})
+
+    FULL = {"generated_at": "x", "market_open": True, "risk": {"open_yen": 1}, "margin": {"pct": 99}, "open_positions": [{"id": 1}], "closed_positions": [{"id": 2}],
+            "gotobi_next": {"date": "2027-01-08", "units": 4000, "equity": 5, "stop": 30}, "warnings": [{"tag": "margin", "msg": "維持率"}, {"tag": "cost", "msg": "c"}],
+            "pairs": [{"symbol": "USD_JPY", "skip_reason": "円売りの合計リスクが上限のため見送り（保有中2,900円／上限3,000円）"}, {"symbol": "EUR_JPY", "skip_reason": "上位足と逆行"}]}
+
+    def test_split_and_merge_are_inverse_and_same_on_screen(self):
+        pub, prv = F.split_status(self.FULL)
+        self.assertEqual(F.merge_status(pub, prv), self.FULL)
+        self.assertEqual((pub["warnings"], pub["pairs"][0]["skip_reason"], pub["pairs"][1]["skip_reason"], pub["gotobi_next"]), ([{"tag": "cost", "msg": "c"}], None, "上位足と逆行", {"date": "2027-01-08", "stop": 30}))
+        node = shutil.which("node")
+        if node:
+            for a, b in ((pub, prv), (pub, None), (dict(pub, margin={"pct": 1}), {"top": {}})):
+                r = subprocess.run([node, "-e", "const X=require(%s);console.log(JSON.stringify(X.mergeStatus(%s,%s)))" % (json.dumps(os.path.join(ROOT, "priv.js")), json.dumps(a), json.dumps(b))], capture_output=True, text=True, check=True)
+                self.assertEqual(json.loads(r.stdout), F.merge_status(a, b))
+
+    def test_public_log_has_no_personal_numbers(self):
+        import contextlib, io
+        self.write(F.POSITIONS_FILE, {"positions": [dict(self.POS, entry=158.512, lot=50000)]}); F.ACCOUNT_JPY = 100000; o, e = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            F.main()
+        log = o.getvalue() + e.getvalue()
+        self.assertTrue(log); self.assertNotIn("158.512", log); self.assertNotRegex(log, r"[+-][\d,]+円"); self.assertNotIn("維持率が", log)
+
+    def test_carry_stop_loss_is_counted_as_yen_selling(self):
+        pos = [{"sym": "MXN_JPY", "lot": 1, "entry": 8.4, "sl": 8.3}, {"sym": "ZAR_JPY", "lot": 2, "entry": 8.0, "sl": None}, {"sym": "AUD_NZD", "lot": 1, "entry": 1.1, "sl": 1.0}, {"sym": "TRY_JPY", "lot": 1, "entry": 3.0, "sl": 3.1}]
+        self.assertAlmostEqual(F.carry_risk({"positions": pos}), 1000)
+        with mock.patch.object(F, "_CARRY", {"need": 0, "pnl": 0, "n": 1, "risk": 1000.0}):
+            self.assertAlmostEqual(F.side_risk_yen({"positions": [self.POS]})["long"], 1300)
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+            src = f.read()
+        node = shutil.which("node")
+        if node:
+            js = src[src.index("function carryRisk("):src.index("// CARRYRISK-END")]
+            r = json.loads(subprocess.run([node, "-e", js + ";console.log(JSON.stringify(carryRisk(%s)))" % json.dumps(pos)], capture_output=True, text=True, check=True).stdout)
+            self.assertAlmostEqual(r["yen"], 1000); self.assertEqual((r["n"], r["noSl"]), (2, 1))
+
+    def test_private_folder_can_never_be_committed(self):
+        r = subprocess.run(["git", "check-ignore", "private/positions.json"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":

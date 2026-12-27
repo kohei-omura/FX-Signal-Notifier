@@ -14,6 +14,17 @@ RECENT_DAYS = 14          # これ以内に足した学びは「最近の学び�
 COUNTRIES = {"JPY", "USD", "EUR", "GBP", "AUD"}   # 円の4通貨ペアに効く国（fx_signal.CRASH_COUNTRIES と同じ）
 
 
+def _review():
+    """実際の取引の再現。非公開の場所を使っている時はそちらから読む。"""
+    if os.environ.get("PRIVATE_STATE") != "ok":
+        return None
+    try:
+        with open(os.path.join(os.environ["PRIVATE_DIR"], "trade_review.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def _read(name):
     try:
         with open(os.path.join(DATA, name), encoding="utf-8") as f:
@@ -70,7 +81,7 @@ def build_digest(learn, bt, news, today=None, fwd=None):
             if x.get("body"):
                 lines.append(f"    {x['body']}")
     # 先週の成績（記録簿のTP/SLで再現した値）
-    tr = ((bt or {}).get("trade_review") or {}).get("trades") or []
+    tr = ((_review() or (bt or {}).get("trade_review")) or {}).get("trades") or []
     since = today - datetime.timedelta(days=7)
     wk = [t for t in tr if str(t.get("at", ""))[:10] >= since.isoformat() and t.get("r") is not None]
     lines += ["", f"📊 先週の取引（{since:%m/%d}〜・アプリに登録した建玉の再現値）"]
@@ -116,7 +127,9 @@ def build_digest(learn, bt, news, today=None, fwd=None):
 def main():
     subject, body = build_digest(_read("learnings.json"), _read("backtest.json"), _read("news_blackout.json"),
                                  fwd=_read("forward_close.json"))
-    print(subject); print(body)
+    print(subject)
+    if os.environ.get("DIGEST_DRY_RUN") or os.environ.get("GITHUB_ACTIONS") != "true":      # 公開の実行ログに取引の成績を出さない
+        print(body)
     if os.environ.get("DIGEST_DRY_RUN"):
         return 0
     sys.path.insert(0, HERE)

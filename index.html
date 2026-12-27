@@ -664,7 +664,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
       <div class="fld"><label>損切り pips</label><input class="inp" id="f_sl" oninput="lotPreview()" inputmode="decimal" placeholder="例 10"></div>
     </div>
     <button class="btn" onclick="addPos()">この内容で追加</button>
-    <div class="note">追加するとGitHubの positions.json に保存され、約1分で全画面に反映されます。</div>
+    <div class="note">追加するとGitHubに保存され、約1分で全画面に反映されます。</div>
   </div>
 
   <div class="panel hide" id="setPanel">
@@ -721,6 +721,7 @@ footer{border-top:1px solid transparent;border-image:linear-gradient(90deg,var(-
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="priv.js?v=1"></script>
 <script src="fxchart.js?v=1"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -1016,10 +1017,14 @@ function saveSet(){const c={token:$('#s_token').value.trim(),owner:$('#s_owner')
 function needCfg(){const c=cfg();if(!c.token||!c.owner||!c.repo){toast('先に⚙でGitHub連携を設定してください');togglePanel('setPanel');return null;}return c;}
 const b64enc=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o,null,2))));
 const b64dec=s=>JSON.parse(decodeURIComponent(escape(atob(s.replace(/\n/g,'')))));
-async function ghGet(c){const r=await fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/data/positions.json?ref=${c.branch}&t=${Date.now()}`,
+async function ghGet(c){if(PRIV.on(S)){const x=await PRIV.read('positions.json');return{data:x.data||{positions:[]},sha:x.sha};}   // 非公開の場所（priv.js）
+  const r=await fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/data/positions.json?ref=${c.branch}&t=${Date.now()}`,
   {headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'},cache:'no-store'});
   if(!r.ok)throw new Error('読込失敗 '+r.status);const j=await r.json();return{data:b64dec(j.content),sha:j.sha};}
-async function ghPut(c,data,sha,msg){const r=await fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/data/positions.json`,
+// 登録した直後にサーバーの見張りを始めさせる（公開側への保存と違い、非公開側への保存では自動で動かないため）。届かなくても5分以内に動く
+function kickServer(){try{const k=notifyKey();if(k)fetch(notifyBase()+'?action=cron-test&key='+encodeURIComponent(k),{cache:'no-store'}).catch(()=>{});}catch(e){}}
+async function ghPut(c,data,sha,msg){if(PRIV.on(S)){const x=await PRIV.write('positions.json',data,sha,msg);if(!/\[skip ci\]/.test(msg))kickServer();return x;}
+  const r=await fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/data/positions.json`,
   {method:'PUT',headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json','Content-Type':'application/json'},
    body:JSON.stringify({message:msg,content:b64enc(data),sha,branch:c.branch})});
   if(!r.ok){const t=await r.text();throw new Error('保存失敗 '+r.status+' '+t.slice(0,80));}return r.json();}
@@ -2345,7 +2350,8 @@ function pairCard(p,i){const sg=p.signal==='買い'?`<span class="sig buy">▲ �
   }
   // リスク基準の推奨数量（リスク上限と証拠金上限の小さい方）
   let lotBox='';const _unv=unverifiedPos();
-  if(_unv.length){lotBox=`<div class="entry down"><div class="er">⛔ 新しい推奨を止めています — SLか数量が未登録の建玉が${_unv.length}件（${_unv.map(x=>escHtml(String(x.symbol||'').replace('_','/'))).join('・')}）。先に保有一覧で登録してください</div></div>`;}
+  if(PRIV.on(S)&&PRIV.err&&PRIV.err!=='notoken'){lotBox='<div class="entry down"><div class="er">⛔ 新しい推奨を止めています — 今の建玉を読めないため、合計リスクを計算できません</div></div>';}
+  else if(_unv.length){lotBox=`<div class="entry down"><div class="er">⛔ 新しい推奨を止めています — SLか数量が未登録の建玉が${_unv.length}件（${_unv.map(x=>escHtml(String(x.symbol||'').replace('_','/'))).join('・')}）。先に保有一覧で登録してください</div></div>`;}
   else if(p.sl_pips){const _sd=p.signal==='買い'?'long':p.signal==='売り'?'short':null,L=recLot(p.sl_pips,p.bid,_sd);
     if(L){
       if(L.units>=1000){const reason=L.bind==='margin'?'証拠金上限':L.bind==='bias'?'円の偏り':'リスク上限';
@@ -2843,10 +2849,12 @@ function renderRiskBar(){
     +'<label class="yb-s">同じ向きの上限 <select onchange="setYenCap(this.value)">'
     +RISK_RULES.yen_cap_choices.map(function(v){return '<option value="'+v+'"'+(v===yenCap()?' selected':'')+'>資金の'+v+'%'+(v===RISK_RULES.yen_cap_pct?'（既定）':'')+'</option>';}).join('')
     +'</select></label><div class="yb-n">4ペアは連動が強く（直近2年の相関 平均0.69）、大きな円高の日は92%の日で4つとも同時に下げました。だから同じ向きは1つの賭けとして合計します。'
-    +(pool().nCa?'Carry Naviの建玉は、損切りの幅が分からないためこの合計に入っていません。':'')+'</div></div></div>';
+    +(h.noSl?'Carry Naviの円ペア'+h.noSl+'件は、損切り価格が未入力のためこの合計に入っていません。':'')+'</div></div></div>';
 }
 function renderStale(){
   const el=$('#stalewarn');if(!el)return;const now=Date.now();const msgs=[];
+  if(PRIV.on(S)&&PRIV.err)msgs.push('🔒 '+PRIV.why());
+  if(S.private==='error')msgs.push('🚨 サーバーが建玉の保管場所（非公開）を読めていません。GMOの画面で建玉を直接確認してください');
   const gt=parseGenAt(S.generated_at);
   // degraded = アプリ自体は動いているが、価格の取得元でエラーが出ている状態。
   // この時に「Actionsが動いているか確認」と出すのは誤誘導なので文面を分ける。
@@ -2934,7 +2942,7 @@ function render(){
   $('#pairs').innerHTML=_plist.map(pairCard).join('')||'<div class="empty">データなし</div>';
   try{if(window.FXC)FXC.sync();}catch(e){}
   const op=computeOpen();
-  $('#positions').innerHTML=op.length?op.map(posCard).join(''):'<div class="empty">保有ポジションなし — 「＋追加」から登録できます</div>';
+  $('#positions').innerHTML=op.length?op.map(posCard).join(''):PRIV.on(S)&&PRIV.err?'<div class="empty">🔒 建玉を読めません（「なし」ではありません）。上の黄色い枠の案内を見てください</div>':'<div class="empty">保有ポジションなし — 「＋追加」から登録できます</div>';
   const cp=(POS.positions||[]).filter(p=>p.status==='closed').reverse();
   $('#history').innerHTML=cp.length?`<div class="hist">${cp.map(h=>{const cls=h.close_pips>=0?'up':'down';
     return`<div class="hrow"><span class="l"><b>${h.symbol.replace('_','/')}</b> ${h.side==='long'?'買い':'売り'} · ${h.close_reason||''} · ${h.closed_at||''}</span>
@@ -3677,7 +3685,11 @@ const YEN_SIDE={long:'円売り',short:'円買い'};
 function yenCap(){try{const v=+localStorage.getItem('fxnavi_yen_cap');if(RISK_RULES.yen_cap_choices.includes(v))return v;}catch(e){}return RISK_RULES.yen_cap_pct;}
 function setYenCap(v){v=+v;if(!RISK_RULES.yen_cap_choices.includes(v))return;try{localStorage.setItem('fxnavi_yen_cap',String(v));}catch(e){}
   publishAccount();toast('同じ向きの合計リスクの上限を資金の'+v+'%にしました');render();}
-function sideRisk(){const o={long:0,short:0,nl:0,ns:0};computeOpen().forEach(p=>{const s=p.side==='short'?'short':'long';o[s==='long'?'nl':'ns']++;
+// CARRYRISK-BEGIN Carry Navi の円ペア（買いだけ）の損切り額。損切り価格が無い建玉は noSl に数えるだけ（エンジンの carry_risk と同じ）
+function carryRisk(list){const o={yen:0,n:0,noSl:0};(list||[]).forEach(q=>{if(!/_JPY$/.test(q.sym||''))return;const u=(+q.lot||0)*10000,e=+q.entry,s=+q.sl;if(!(u>0)||!(e>0))return;
+  if(q.sl==null||q.sl===''||!(s>0)){o.noSl++;return;}o.n++;o.yen+=Math.max(0,e-s)*u;});return o;}
+// CARRYRISK-END
+function sideRisk(){const _cr=carryRisk(CARRYPOS&&CARRYPOS.positions),o={long:_cr.yen,short:0,nl:_cr.n,ns:0,noSl:_cr.noSl};computeOpen().forEach(p=>{const s=p.side==='short'?'short':'long';o[s==='long'?'nl':'ns']++;
   if(p.sl_price!=null)o[s]+=Math.max(0,(s==='long'?p.entry-p.sl_price:p.sl_price-p.entry)*(+p.lot||0));});return o;}
 // この向きに新しく建てる時の残り。保有が無ければ null（制限なし）
 function biasOf(side){const h=sideRisk(),all=h.long+h.short,cp=yenCap(),tp=RISK.riskCap||5,room=biasRoom(RISK.cap,h[side],all,cp,tp);if(room==null)return null;
@@ -4306,6 +4318,8 @@ async function refreshStats(force){
 // 保有ポジションは「トークンがあればAPIから（正確・即時）／無ければPagesから」読む
 async function loadPositions(){
   const c=cfg();
+  // 非公開の場所を使っている時は、読めなくても公開側（空のことがある）で代用しない。「建玉なし」に見えてしまうため
+  if(PRIV.on(S)){try{const {data}=await ghGet(c);return data&&Array.isArray(data.positions)?data:null;}catch(e){return null;}}
   if(c.token&&c.owner&&c.repo){
     try{const {data}=await ghGet(c); if(data&&Array.isArray(data.positions)) return data;}catch(e){}
   }
@@ -4324,7 +4338,7 @@ async function load(){
   setUpdating(true);
   try{
   const sr=await fetch('./data/status.json?t='+Date.now(),{cache:'no-store'});
-  if(sr.ok)S=await sr.json();
+  if(sr.ok)S=await PRIV.status(await sr.json());
   // 2-C: サイレント失敗を残さない。取得できなかった時は画面にも出す。
   else{ console.warn('status.json取得失敗',sr.status); try{toast('⚠️ 最新データを取得できませんでした（'+sr.status+'）');}catch(e){} }
   // 上位足(MTF)はサーバー(fx_signal.py)が status.json に書き込む。
@@ -4363,11 +4377,12 @@ loadRisk();loadRiskRules();{const _c=$('#r_cap');if(_c)_c.value=RISK.cap;const _
 var CARRY_POS_SRC=['../Carry-Navi/carry_positions.json','https://raw.githubusercontent.com/kohei-omura/Carry-Navi/main/carry_positions.json'];
 var CARRYPOS=null;
 function loadCarryPos(){
-  var i=0;
+  var i=0,tried=false;
   (function next(){
-    if(i>=CARRY_POS_SRC.length)return;
-    var u=CARRY_POS_SRC[i++];
-    fetch(u+'?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();})
+    var get;
+    if(!tried&&PRIV.on(S)){tried=true;get=PRIV.read('carry_positions.json').then(function(x){return x.data;});}   // 非公開の場所にあればそちら
+    else{if(i>=CARRY_POS_SRC.length)return;get=fetch(CARRY_POS_SRC[i++]+'?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();});}
+    get
       .then(function(j){if(!j||!Array.isArray(j.positions))return next();CARRYPOS=j;
         // Carry側で入れた資金の方が新しければ採用
         if(+j.equity>0&&(+j.equity_at||0)>(RISK.eq_at||0)){
@@ -4382,8 +4397,9 @@ function loadCarryPos(){
 }
 function publishAccount(){
   try{var c=cfg();if(!c.token||!c.owner||!c.repo)return;
-    ghPutFile(c,'data/account.json',{equity:RISK.cap,lev:RISK.lev,equity_at:RISK.eq_at,equity_by:'fx',gotobi_risk_pct:gotobiRisk(),risk_pct:RISK.risk,yen_cap_pct:yenCap(),
-      updated_at:new Date(Date.now()+9*3600e3).toISOString().slice(0,16).replace('T',' ')+' JST'},'account: 共通資金を更新 [skip ci]')
+    const _ac={equity:RISK.cap,lev:RISK.lev,equity_at:RISK.eq_at,equity_by:'fx',gotobi_risk_pct:gotobiRisk(),risk_pct:RISK.risk,yen_cap_pct:yenCap(),
+      updated_at:new Date(Date.now()+9*3600e3).toISOString().slice(0,16).replace('T',' ')+' JST'};
+    (PRIV.on(S)?PRIV.put('account.json',_ac,'account: 共通資金を更新'):ghPutFile(c,'data/account.json',_ac,'account: 共通資金を更新 [skip ci]'))
       .catch(function(e){toast('共通資金の保存に失敗: '+(e.message||e));});
   }catch(e){}
 }

@@ -269,7 +269,8 @@ def risk_report(src, off, equity, start=FROM, end=TO):
 def main_risk():
     import dukascopy as D
     path = os.path.join(HERE, "..", "data", "backtest.json")
-    with open(os.path.join(HERE, "..", "data", "account.json"), encoding="utf-8") as f:
+    import fx_signal as F
+    with open(F.data_path("account.json"), encoding="utf-8") as f:
         equity = float(json.load(f)["equity"])
     res = risk_report(D.Source(), jp_bank_holiday_fn(), equity)
     res["generated_at"] = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")

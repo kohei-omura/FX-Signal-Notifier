@@ -329,11 +329,10 @@ function _syncSrcId(p){
 }
 async function _fetchAppClosed(){
   var cp=[];
-  for(const u of ['./data/status.json','./data/positions.json']){
+  for(const u of ['status.json','positions.json']){
     try{
-      const r=await fetch(u+'?t='+Date.now(),{cache:'no-store'});
-      if(!r.ok) continue;
-      const j=await r.json();
+      const j=await PRIV.file(u);          // 非公開の場所を使っている時は、そちらから読む（priv.js）
+      if(!j) continue;
       if(Array.isArray(j.closed_positions)) cp=cp.concat(j.closed_positions);
       if(Array.isArray(j.positions)) cp=cp.concat(j.positions.filter(function(p){return p&&p.status==='closed';}));
     }catch(e){}
@@ -829,9 +828,11 @@ async function entryLogFetch(quiet){
           +'/data/entry_log.json?t='+Date.now();
   var got=[];
   try{
-    var r=await fetch(url,{cache:'no-store'});
+    var j;
+    if(PRIV.on(await PRIV.publicStatus())){ j=(await PRIV.read('entry_log.json')).data; }
+    else{ var r=await fetch(url,{cache:'no-store'});
     if(!r.ok) throw new Error('HTTP '+r.status);
-    var j=await r.json();
+    j=await r.json(); }
     got=(j&&j.entries)||[];
   }catch(e){
     if(!quiet) alert('entry_log.json を取得できませんでした: '+e.message);
@@ -1109,7 +1110,7 @@ async function entryLogSync(){
       // 長期検証(1日1回)があればそちらを使う。直近8日ぶんの status.json より母数が多い。
       var bt=null;
       try{ var br=await fetch(base+'data/backtest.json?t='+Date.now(),{cache:'no-store'});
-           if(br.ok) bt=await br.json(); }catch(e){}
+           if(br.ok) bt=await privReview(await br.json()); }catch(e){}
       if(bt) BT_CACHE=bt;
       renderExitPolicies(st, bt);
       try{ if(typeof renderProfitPanels==='function') renderProfitPanels(); }catch(e){ console.warn(e); }
@@ -2593,13 +2594,17 @@ try{ entryLogAttach(); }catch(e){}
    （モードの割り出し直しがまさにそれ）ので、端末の写しだけ見ていると古いままになる。 */
 /* 1年検証は⚙の設定が無くても読めるようにする（このページと同じ場所に置いてある）。
    以前は⚙でオーナー/リポジトリを入れていないと一切読まず、検証Rやモード別くらべが空のままだった。 */
+async function privReview(bt){      // 実際の取引の結果（trade_review）は、非公開の場所にあればそちらを使う
+  try{ if(bt&&PRIV.on(await PRIV.publicStatus())){ var v=await PRIV.file('trade_review.json'); if(v) bt.trade_review=v; } }catch(e){}
+  return bt;
+}
 async function loadBacktest(){
   var c=_ghCfg(), urls=[];
   if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/backtest.json');
   urls.push('./data/backtest.json');
   for(var i=0;i<urls.length;i++){
     // 1.3MBあるので、変わった時だけ取り直す（同じなら304で手元の写しを使う）
-    try{ var r=await fetch(urls[i],{cache:'no-cache'}); if(r.ok){ BT_CACHE=await r.json(); return BT_CACHE; } }catch(e){}
+    try{ var r=await fetch(urls[i],{cache:'no-cache'}); if(r.ok){ BT_CACHE=await privReview(await r.json()); return BT_CACHE; } }catch(e){}
   }
   return null;
 }
@@ -2640,7 +2645,7 @@ async function loadNavNow(){
   var c=_ghCfg(), urls=['./data/status.json'];
   if(c.owner&&c.repo) urls.push('https://raw.githubusercontent.com/'+c.owner+'/'+c.repo+'/'+(c.branch||'main')+'/data/status.json');
   for(var i=0;i<urls.length;i++){
-    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok) return await r.json(); }catch(e){}
+    try{ var r=await fetch(urls[i]+'?t='+Date.now(),{cache:'no-store'}); if(r.ok) return await PRIV.status(await r.json()); }catch(e){}
   }
   return null;
 }
@@ -2656,7 +2661,7 @@ function navNowHtml(st){
     +'<div class="nn-h"><span>🧭 ナビの今</span><span class="nn-t">'+escHtml(String(st.generated_at||'').slice(5,16))+' ›</span></div>'
     +'<div class="nn-row">'
     +chip('市場', st.market_open?'OPEN':'CLOSED', st.market_open?'good':'')
-    +chip('保有', op.length?op.length+'件 '+(pl>=0?'+':'')+Math.round(pl).toLocaleString()+'円':'なし', op.length?(pl>=0?'good':'warn'):'')
+    +chip('保有', (PRIV.on(st)&&PRIV.err)?'読めません':op.length?op.length+'件 '+(pl>=0?'+':'')+Math.round(pl).toLocaleString()+'円':'なし', op.length?(pl>=0?'good':'warn'):'')
     +(mg?chip('維持率', Math.round(mg.pct)+'%', mg.pct<120?'warn':(mg.pct<150?'':'good')):'')
     +(nd?chip('🗓 五十日', nd, g?'good':''):'')
     +(lq?chip('LINE残り', (lq.limit-lq.used)+'通', (lq.limit-lq.used)<20?'warn':''):'')

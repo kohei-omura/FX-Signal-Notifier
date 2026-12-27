@@ -15,9 +15,34 @@ import requests
 # リポジトリのルート（このファイルの1つ上）から解決する。
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
+# 個人の記録は、非公開のリポジトリを開けた時だけそちらに置く（engine/private_repo.py が環境変数で知らせる）。
+# PRIVATE_STATE: ok=使う / fail=鍵はあるのに開けなかった / 空=使っていない（今までどおり data/）
+PRIVATE_STATE = os.environ.get("PRIVATE_STATE", "")
+PRIVATE_DIR = os.environ.get("PRIVATE_DIR", "")
+PRIVATE_MODE = os.environ.get("PRIVATE_MODE", "")
+if not PRIVATE_MODE:
+    try:
+        with open(os.path.join(DATA_DIR, "private.json"), encoding="utf-8") as _f:
+            PRIVATE_MODE = json.load(_f).get("mode") or "mirror"
+    except (OSError, ValueError):
+        PRIVATE_MODE = "mirror"
+if not PRIVATE_STATE and os.environ.get("GITHUB_ACTIONS") == "true" and (os.environ.get("HAS_PRIVATE") == "true" or PRIVATE_MODE == "only"):
+    PRIVATE_STATE = "fail"        # 開く手順が動かなかった・鍵が消えた。個人の情報を公開側へ書かない側に倒す
+PRIVATE_FILES = ("positions.json", "account.json", "entry_log.json", "margin_alert.json", "line_pending.json", "trade_review.json",
+                 "carry_positions.json", "status_private.json")
+
 
 def data_path(name):
+    if PRIVATE_STATE == "ok" and name in PRIVATE_FILES:
+        return os.path.join(PRIVATE_DIR, name)
     return os.path.join(DATA_DIR, name)
+
+
+def plog(msg):
+    """建玉・損益・通知の本文など、個人の情報が入るログ。公開リポジトリの実行ログは誰でも読めるので、GitHub の上では出さない。"""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        print(msg)
+
 
 JST = ZoneInfo("Asia/Tokyo")
 SYMBOLS = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
@@ -249,13 +274,19 @@ def pos_mode(p):
     return m if m in PARAMS else MODE
 
 
+def is_private_text(msg, tag=None):
+    """建玉や金額が分かる警告か。公開のログと公開の status.json には出さない。"""
+    return tag in ("margin", "risk-cap") or bool(re.search(r"\d円|建玉|保有", str(msg)))
+
+
 def warn(msg, tag=None, surface=True):
     """警告をログに出す。surface=True のものだけ status.json 経由で画面にも出す。
 
        画面に出すのは「ユーザーが見ているものが実際に劣化した時」だけにする。
        内部のリトライやフォールバックで自動的に埋め合わせが効く失敗まで出すと、
        正常に動いているのにエラーが出ているように見えてしまう。"""
-    print(f"[WARN] {msg}", file=sys.stderr)
+    hide = os.environ.get("GITHUB_ACTIONS") == "true" and is_private_text(msg, tag)
+    print(f"[WARN] {tag or '個人の情報を含む警告'}（内容は画面で確認）" if hide else f"[WARN] {msg}", file=sys.stderr)
     if not surface:
         return
     with _warn_lock:
@@ -441,6 +472,103 @@ def write_json(path, obj, indent=2):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=indent)
     os.replace(tmp, path)
+
+
+# ===== status.json のうち個人の情報だけを分ける =====
+# 非公開の場所を使っている時は status_private.json に個人の分を書く。only の段階では、公開の status.json からそれを抜く。
+# 画面（priv.js の mergeStatus）と同じ形で合わせる。
+STATUS_PRIVATE_FILE = data_path("status_private.json")
+STATUS_PRIVATE_KEYS = ("risk", "margin", "open_positions", "closed_positions")
+GOTOBI_PRIVATE_KEYS = ("units", "equity", "max_loss_yen", "bias", "by_lev", "alone", "risk_pct")
+_SKIP_PRIVATE = re.compile(r"保有|合計リスク|円")
+
+
+def split_status(st):
+    """status → (公開してよい分, 個人の分)"""
+    pub, prv = dict(st), {"generated_at": st.get("generated_at"), "top": {}, "gotobi": {}, "gotobi_next": {}, "skip": {}}
+    for k in STATUS_PRIVATE_KEYS:
+        if k in pub:
+            prv["top"][k] = pub.pop(k)
+    pub["open_positions"], pub["closed_positions"] = [], []
+    if "warnings" in pub:
+        prv["top"]["warnings"] = pub["warnings"]
+        pub["warnings"] = [w for w in pub["warnings"] if not is_private_text(w.get("msg"), w.get("tag"))]
+        if not pub["warnings"]:
+            del pub["warnings"]
+    for g in ("gotobi", "gotobi_next"):
+        if isinstance(pub.get(g), dict):
+            prv[g] = {k: v for k, v in pub[g].items() if k in GOTOBI_PRIVATE_KEYS}
+            pub[g] = {k: v for k, v in pub[g].items() if k not in GOTOBI_PRIVATE_KEYS}
+    pairs = []
+    for p in pub.get("pairs") or []:
+        if p.get("skip_reason") and _SKIP_PRIVATE.search(p["skip_reason"]):
+            prv["skip"][p["symbol"]] = p["skip_reason"]; p = dict(p, skip_reason=None)
+        pairs.append(p)
+    if "pairs" in pub:
+        pub["pairs"] = pairs
+    return pub, prv
+
+
+def merge_status(pub, prv):
+    """split_status の逆。"""
+    if not prv:
+        return pub
+    st = dict(pub, **(prv.get("top") or {}))
+    if "margin" not in (prv.get("top") or {}):
+        st.pop("margin", None)
+    for g in ("gotobi", "gotobi_next"):
+        if isinstance(st.get(g), dict):
+            st[g] = dict(st[g], **(prv.get(g) or {}))
+    sk = prv.get("skip") or {}
+    if sk and st.get("pairs"):
+        st["pairs"] = [dict(p, skip_reason=sk[p["symbol"]]) if p.get("symbol") in sk else p for p in st["pairs"]]
+    return st
+
+
+def read_status(default=None):
+    st = read_json(STATUS_FILE, default)
+    if PRIVATE_STATE == "ok" and isinstance(st, dict) and os.path.exists(STATUS_PRIVATE_FILE):
+        st = merge_status(st, read_json(STATUS_PRIVATE_FILE))
+    return st
+
+
+def write_status(st):
+    if not PRIVATE_STATE:
+        write_json(STATUS_FILE, st)
+        return
+    st = {k: v for k, v in st.items() if k != "private"}
+    pub, prv = split_status(st)
+    if PRIVATE_STATE == "ok":
+        write_json(STATUS_PRIVATE_FILE, prv)
+    out = pub if PRIVATE_MODE == "only" else st
+    write_json(STATUS_FILE, dict(out, private="on" if PRIVATE_STATE == "ok" else "error"))
+
+
+PRIVATE_ALERT_FILE = data_path("private_alert.json")
+
+
+def private_guard(line=None, mail=None, now=None):
+    """非公開の場所を開けない時に知らせる。1回の失敗は通信の不調のことがあるので、2回続いたら送り、6時間ごとに繰り返す。
+       戻り値: 建玉が分からないまま動いているか（only の段階で開けない時）。"""
+    st = read_json(PRIVATE_ALERT_FILE) or {}
+    if PRIVATE_STATE != "fail":
+        if st.get("n"):
+            write_json(PRIVATE_ALERT_FILE, {"n": 0})
+            if st.get("at"):
+                (line or notify_line)("✅ 建玉の保管場所（非公開）をまた読めるようになりました。見張りを再開しています")
+        return False
+    now = now or datetime.datetime.now(JST)
+    n, at = int(st.get("n") or 0) + 1, st.get("at")
+    blind = PRIVATE_MODE == "only"
+    if n >= 2 and (not at or now.timestamp() - at >= 6 * 3600):
+        msg = ("🚨 建玉の保管場所（非公開）を読めません\n"
+               + ("保有中の建玉の見張り（利確・損切り・維持率の通知）が止まっています。GMOの画面で直接確認してください。\n" if blind
+                  else "今は公開側の写しで見張りを続けています。\n")
+               + "鍵（トークン）の期限切れが一番多い原因です。GitHubで PRIVATE_DATA_TOKEN を作り直してください")
+        (line or notify_line)(msg); (mail or notify_mail)("【FX】🚨 建玉の保管場所を読めません", msg)
+        at = now.timestamp()
+    write_json(PRIVATE_ALERT_FILE, dict({"n": n}, **({"at": at} if at else {})))
+    return blind
 
 
 def clamp(x, lo=-1.0, hi=1.0):
@@ -1837,7 +1965,7 @@ def load_prev_stats():
     if not os.path.exists(STATUS_FILE):
         return out
     try:
-        prev = read_json(STATUS_FILE) or {}
+        prev = read_status() or {}
         for p in prev.get("pairs", []):
             if p.get("stats_ts"):
                 out[p["symbol"]] = {"n": p.get("stats_n"), "tp_winrate": p.get("tp_winrate"),
@@ -1974,7 +2102,7 @@ def htf_trend(symbol, interval):
 
 def _last_mtf(symbol):
     """前回の実行が status.json に残した上位足（HTF_KEEP_MIN 分以内の時だけ）。"""
-    st = read_json(STATUS_FILE) or {}
+    st = read_status() or {}
     try:
         at = datetime.datetime.strptime(st["generated_at"], "%Y-%m-%d %H:%M JST").replace(tzinfo=JST)
         if datetime.datetime.now(JST) - at > datetime.timedelta(minutes=HTF_KEEP_MIN):
@@ -2229,7 +2357,7 @@ def sub_mode_signals(data, subs=None):
                     continue
                 bias_b = yen_bias(side, sc["sl_pips"], sc["price"], held=side_risk_yen(data))
                 if bias_b and bias_b["full"]:
-                    print(f"[INFO] 参考 {m} {sym} {sig}: {bias_skip_reason(bias_b)}")
+                    plog(f"[INFO] 参考 {m} {sym} {sig}: {bias_skip_reason(bias_b)}")
                     continue
                 tp = sc["price"] + d * sc["tp_pips"] * PIP_SIZE
                 sl = sc["price"] - d * sc["sl_pips"] * PIP_SIZE
@@ -2798,7 +2926,7 @@ def stamp_new_entries(data):
         known.add(pid); known_key.add((sym, entry))
         added += 1
         stxt = f"{score:+.2f}" if score is not None else "取得失敗"
-        print(f"[INFO] 記録簿に追記: {sym} {rec['side']} {entry} "
+        plog(f"[INFO] 記録簿に追記: {sym} {rec['side']} {entry} "
               f"/ スコア{stxt}({rec['strength']}) / 上位足{rec['mtf_vs_entry']}")
     if added:
         log["entries"] = log["entries"][-ENTRY_LOG_MAX:]
@@ -3362,7 +3490,7 @@ def load_prev_signals():
     if not os.path.exists(STATUS_FILE):
         return out
     try:
-        prev = read_json(STATUS_FILE) or {}
+        prev = read_status() or {}
         for pr in prev.get("pairs", []):
             if pr.get("symbol"):
                 out[pr["symbol"]] = pr.get("signal")
@@ -3378,7 +3506,7 @@ def load_prev_state():
     if not os.path.exists(STATUS_FILE):
         return out
     try:
-        prev = read_json(STATUS_FILE) or {}
+        prev = read_status() or {}
         for op in prev.get("open_positions", []):
             if op.get("id"):
                 out[op["id"]] = {"adv_level": op.get("adv_level"), "mfe": op.get("mfe"),
@@ -3556,11 +3684,11 @@ def revert_overstay(ids):
     if not ids or not os.path.exists(STATUS_FILE):
         return
     try:
-        st = read_json(STATUS_FILE)
+        st = read_status()
         for op in (st or {}).get("open_positions", []):
             if op.get("id") in ids:
                 op["overstay"] = False
-        write_json(STATUS_FILE, st)
+        write_status(st)
     except Exception as e:
         print(f"[WARN] 2倍超の記録を戻せませんでした: {e}", file=sys.stderr)
 
@@ -3795,7 +3923,7 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
                     decide_watch(adv, p, info, side, prev)
                 except Exception as e:
                     warn(f"保有/売却の判定に失敗 {p.get('symbol')}: {e}", tag="watch", surface=False)
-        print(f"[INFO] {info['symbol']} {side} 建値{info['entry']} 現在{info['current']} "
+        plog(f"[INFO] {info['symbol']} {side} 建値{info['entry']} 現在{info['current']} "
               f"{info['pips']:+}pips {info['yen']:+,}円" + (f" [{adv['label']} {adv['reason']}]" if adv else ""))
         if adv and adv.get("mode") == "mtf":
             try:
@@ -3894,7 +4022,7 @@ def check_positions(data, ticker, prev_state=None, stats=None, market_open=True)
             nkey = notify_key(adv) if (adv["level"] in ("take", "cut") or is_watch_actionable) else None
             now_ms = int(_now_jst().timestamp() * 1000)
             if changed and nkey and not notify_due(nkey, notified, now_ms):
-                print(f"[INFO] {info['symbol']} 同じ通知を送り済みのため省略: {adv['label']} {adv['reason']}")
+                plog(f"[INFO] {info['symbol']} 同じ通知を送り済みのため省略: {adv['label']} {adv['reason']}")
                 changed = False
             if changed and nkey:
                 notified[nkey] = now_ms
@@ -4105,6 +4233,7 @@ def side_risk_yen(data, skip_gotobi=False):
         if p.get("status", "open") != "open" or (skip_gotobi and p.get("strategy") == "gotobi"):
             continue
         out["short" if p.get("side") == "short" else "long"] += max(0.0, position_risk_yen(p))
+    out["long"] += float(_CARRY.get("risk") or 0)        # Carry Navi の円ペアも円売り（同じ財布）
     return out
 
 
@@ -4194,7 +4323,9 @@ _CARRY = {"need": 0.0, "pnl": 0.0, "n": 0}     # この回の Carry Navi の必�
 
 
 def _carry_json(name):
-    """Carry Navi の公開ファイルを読む。読めなければ None（FXの処理は止めない）。"""
+    """Carry Navi のファイルを読む（非公開の場所にあればそちら）。読めなければ None（FXの処理は止めない）。"""
+    if PRIVATE_STATE == "ok" and name in PRIVATE_FILES and os.path.exists(data_path(name)):
+        return read_json(data_path(name))
     try:
         r = requests.get(CARRY_RAW + name, timeout=8)
         return r.json() if r.status_code == 200 else None
@@ -4222,11 +4353,24 @@ def carry_margin(pos, status):
     return out
 
 
+def carry_risk(pos):
+    """Carry Navi の円ペア（買いだけ）の損切り額の合計（円）。損切り価格が無い建玉は数えられない（画面の carryRisk() と同じ式）。"""
+    yen = 0.0
+    for q in ((pos or {}).get("positions") or []):
+        try:
+            u, e, s = float(q.get("lot") or 0) * 10000, float(q.get("entry") or 0), float(q.get("sl") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if str(q.get("sym") or "").endswith("_JPY") and u > 0 and e > 0 and s > 0:
+            yen += max(0.0, e - s) * u
+    return yen
+
+
 def load_carry():
     pos = _carry_json("carry_positions.json")
     if not ((pos or {}).get("positions") or []):
         return carry_margin(None, None)
-    return carry_margin(pos, _carry_json("carry_status.json"))
+    return dict(carry_margin(pos, _carry_json("carry_status.json")), risk=carry_risk(pos))
 
 
 def margin_status(data, ticker, equity=None):
@@ -4359,8 +4503,8 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     global _INTV
     _INTV = intervention_status() if market_open else None
     held = held_directions(data) if BLOCK_DUPLICATE else set()
-    risk_now = open_risk_yen(data)
     side_risk = side_risk_yen(data)
+    risk_now = sum(side_risk.values())
     _eq = account_jpy()
     risk_cap = _eq * RISK_CAP_PCT / 100 if _eq > 0 else 0
     risk_full = bool(risk_cap and risk_now >= risk_cap)
@@ -4616,7 +4760,7 @@ def build_status(ticker, data, market_open, stats=None, advice_map=None, prev_si
     # 画面はこれを読んで「なぜ表示がおかしいか」を出す。
     if _WARNINGS:
         status["warnings"] = list(_WARNINGS)
-    write_json(STATUS_FILE, status)
+    write_status(status)
     return notify, sig_events
 
 
@@ -4626,7 +4770,7 @@ def save_degraded_status():
        同じ警告が続く間は書き換えない（無駄なコミットを増やさない）。"""
     if not (_WARNINGS and os.path.exists(STATUS_FILE)):
         return
-    st = read_json(STATUS_FILE)
+    st = read_status()
     if not isinstance(st, dict):
         return
     if st.get("degraded") and st.get("warnings") == list(_WARNINGS):
@@ -4635,7 +4779,7 @@ def save_degraded_status():
     st["degraded_at"] = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")
     st["warnings"] = list(_WARNINGS)
     try:
-        write_json(STATUS_FILE, st)
+        write_status(st)
     except Exception as e:
         print(f"[WARN] status.json への警告書き込みに失敗: {e}", file=sys.stderr)
 
@@ -4646,14 +4790,14 @@ def flush_warnings_to_status():
        送信後にもう一度 status.json へ書き戻して、届かなかったことを可視化する。"""
     if not (_WARNINGS and os.path.exists(STATUS_FILE)):
         return
-    st = read_json(STATUS_FILE)
+    st = read_status()
     if not isinstance(st, dict):
         return
     if st.get("warnings") == list(_WARNINGS):
         return
     st["warnings"] = list(_WARNINGS)
     try:
-        write_json(STATUS_FILE, st)
+        write_status(st)
     except Exception as e:
         print(f"[WARN] status.json への警告書き込みに失敗: {e}", file=sys.stderr)
 
@@ -5014,7 +5158,7 @@ def gotobi_plan(ticker, alone=False):
     ask = q.get("ask") or q.get("bid")
     if not ask:          # 休場中は今の値段が無い。前回の画面の値段でロットの目安を出す
         try:
-            ask = next((float(x.get("ask") or x.get("bid")) for x in (read_json(STATUS_FILE) or {}).get("pairs") or []
+            ask = next((float(x.get("ask") or x.get("bid")) for x in (read_status() or {}).get("pairs") or []
                         if x.get("symbol") == "USD_JPY" and (x.get("ask") or x.get("bid"))), None)
         except (TypeError, ValueError):
             ask = None
@@ -5117,6 +5261,7 @@ def main():
         m = f"✅ テスト通知\n時刻: {now_str}\nLINEとメールの疎通確認です。"
         print(m); notify_line(m); notify_mail("【FX】テスト通知", m); return
 
+    private_guard()
     data = load_positions()
     # 外部データは待ち時間が支配的。必要なぶんを最初にまとめて並列取得しておく。
     open_pos_list = [p for p in data.get("positions", []) if p.get("status", "open") == "open"]
@@ -5134,9 +5279,8 @@ def main():
         except Exception as e:
             warn(f"売値/買値の履歴を残せませんでした: {e}", tag="quote-rec", surface=False)
     global _GOTOBI, _GOTOBI_NEXT, _MARGIN, _CARRY, _EVI_TAB, _HELD_RISK
-    _HELD_RISK = side_risk_yen(data, skip_gotobi=True)
     _EVI.clear(); _ENTRY_ST.clear(); _PREV_EVI.clear()
-    for x in (read_json(STATUS_FILE) or {}).get("pairs") or []:
+    for x in (read_status() or {}).get("pairs") or []:
         e = ((x.get("evi") or {}).get(MODE) or {}).get("buy" if x.get("signal") == "買い" else "sell")
         if x.get("signal") and e:
             _PREV_EVI[x.get("symbol")] = to_line(e)
@@ -5150,6 +5294,7 @@ def main():
     except Exception as e:
         _CARRY = carry_margin(None, None)
         warn(f"Carry Naviの建玉を合算できませんでした: {e}", tag="carry", surface=False)
+    _HELD_RISK = side_risk_yen(data, skip_gotobi=True)
     try:
         _MARGIN = margin_tick(data, ticker, market_open)
     except Exception as e:
@@ -5257,7 +5402,7 @@ def main():
                          surface=False)
                 line_parts = keep
     if line_parts:
-        print("[LINE]\n" + "\n\n".join(line_parts))
+        plog("[LINE]\n" + "\n\n".join(line_parts))
         # 注意はエントリーの合図をLINEに載せる時だけ（🔒だけの回には付けない）
         _ban = crash_banner(_alert) if (_alert and any(t in notify or t in sub_parts for t in line_parts)) else ""
         sent = notify_line(head + _ban + "\n\n".join(line_parts) + tail)

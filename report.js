@@ -120,7 +120,7 @@
   }
 
   function load(u){ return fetch(u+'?t='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error(u+' '+r.status); return r.json(); }); }
-  Promise.all([load('./data/pro_report.json'),load('./data/status.json').catch(function(){return{};}),load('./data/positions.json').catch(function(){return{};})]).then(function(a){
+  Promise.all([load('./data/pro_report.json'),root.PRIV.file('status.json').then(function(x){return x||{};}),root.PRIV.file('positions.json').then(function(x){return x||{};})]).then(function(a){
     D=a[0]; (a[1].pairs||[]).forEach(function(p){ if(p.bid) PX[p.symbol]=p.bid; });
     try{ EQ=+(JSON.parse(localStorage.getItem('fxnavi_risk'))||{}).cap||0; }catch(e){}
     OWN=(a[2].positions||[]).filter(function(p){return (p.status||'open')==='open';}).map(function(p){return{symbol:p.symbol,side:p.side==='short'?-1:1,lot:+p.lot||0,price:PX[p.symbol]||+p.entry,sl:+p.sl_pips>0?+p.sl_pips:null};});
