@@ -1,0 +1,41 @@
+name: Similar-scene AI study, after-the-fact checks
+
+# 検証（backtest-scene.yml）の結果を見た後の点検。スワップ・買いと売りの内訳・建玉の重なり。合否には使わない。
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'backtest-scene.yml の実行番号'
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  after:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: 'pip'}
+      - run: pip install -r requirements.txt numpy==2.4.6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sc-*
+          path: parts
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python engine/scene_study.py explain parts
+            git add data/backtest.json
+            git commit -m "auto: similar-scene AI study, after-the-fact checks [skip ci]"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then exit 0; fi
+            sleep 5
+          done
+          exit 1

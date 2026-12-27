@@ -217,6 +217,55 @@ def hourly(src, sym, a, b):
     return np.column_stack([t, v])
 
 
+# ---------- 結果を見た後の点検（2026-12-28。合否には使わない） ----------
+# スワップを入れていない・週末をまたぐ時に次を早く建てている、の2点で成績が良く見えていないかを見る。
+# 金利は各年の政策金利のおおよその平均（%）。買いは差から0.4%を引いて受け取り、売りは0.4%を足して払うとする（業者の取り分の目安）
+RATE = {"USD": (.2, .1, .1, .1, .1, .1, .4, 1.0, 1.9, 2.2, .4, .1, 1.9, 5.1, 5.15, 4.2, 3.6), "EUR": (.5, .9, .3, .1, .05, -.2, -.4, -.4, -.4, -.4, -.5, -.5, .1, 3.3, 3.7, 2.2, 2.0),
+        "GBP": (.5, .5, .5, .5, .5, .5, .4, .3, .6, .75, .2, .1, 1.5, 4.7, 5.1, 4.2, 3.6), "AUD": (4.4, 4.7, 3.6, 2.7, 2.5, 2.1, 1.7, 1.5, 1.5, 1.1, .3, .1, 1.3, 3.9, 4.35, 3.9, 3.8),
+        "JPY": (.1, .1, .1, .1, .1, .1, 0, 0, 0, 0, 0, 0, 0, 0, .15, .5, .9)}
+
+
+def after(t, bars):
+    """t から取引時間で bars 時間あと（土曜7時〜月曜7時は飛ばす）の時刻。"""
+    d = datetime.datetime.fromtimestamp(t / 1000 + 3600, JST); left = int(bars)
+    while left > 0:
+        d += datetime.timedelta(hours=1)
+        if not ((d.weekday() == 5 and d.hour >= 7) or d.weekday() == 6 or (d.weekday() == 0 and d.hour < 7)):
+            left -= 1
+    return d.timestamp() * 1000 - 3600000
+
+
+def explain(folder):
+    from entry_study import mean_ci, weeks
+    import pro_report as P
+    z = np.load(f"{folder}/scenes.npy"); T = np.concatenate([np.load(f"{folder}/t_scene_{y}.npy") for y in YEARS])
+    key = {(a, b): i for i, (a, b) in enumerate(zip(z[:, 0], z[:, 1]))}; free, rows = {}, []
+    for t, q, side, r, slip, pred in T:
+        i = key[(t, q)]; dur = z[i, 4 if side > 0 else 5]; end = after(t, dur); n = slip and SLIP / slip        # n = 損切り幅(pips)
+        d = datetime.datetime.fromtimestamp(t / 1000 + 3600000 / 1000, JST); y = d.year - 2010; s = SYMS[int(q)]
+        nights = (end - t) / 86400000; diff = RATE[s[:3]][y] - RATE["JPY"][y]; atr = n * 0.01 / SL_ATR; px = atr / math.exp(z[i, 7 + NAMES.index("atrp")])
+        swap = px * (diff * side - 0.4) / 100 / 365 * nights / (n * 0.01)
+        ok = t >= free.get(q, 0)
+        if ok:
+            free[q] = end
+        rows.append([t, q, side, r, swap, nights, ok, d.hour, n])
+    x = np.array(rows, float); g = weeks(x[:, 0]); yr = np.array([datetime.datetime.fromtimestamp(t / 1000, JST).year for t in x[:, 0]])
+    f = lambda k, y=None: (lambda v: [v.get("n"), v.get("avg_r"), v.get("ci_lo"), v.get("ci_hi")])(mean_ci((x[:, 3] if y is None else y)[k], g[k]))
+    al, one, net = np.ones(len(x), bool), x[:, 6] > 0, x[:, 3] + x[:, 4]
+    def dsr(k, v):
+        _, r = P.daily([(datetime.datetime.fromtimestamp(t / 1000, JST).date(), w) for t, w in zip(x[k, 0], v[k])], datetime.date(2010, 1, 1), datetime.date(2026, 11, 27), 1.0)
+        return {a: round(b, 2) for a, b in {**P.metrics(r), **P.deflated(r, N_TRIALS)}.items() if a in ("sharpe", "mdd", "dsr", "cagr")}
+    ses = lambda a, b: (x[:, 7] >= a) & (x[:, 7] < b)
+    out = {"all": f(al), "buy": f(x[:, 2] > 0), "sell": f(x[:, 2] < 0), "nights": round(float(x[:, 5].mean()), 2), "sl_pips": round(float(np.median(x[:, 8])), 1),
+           "swap_buy": round(float(x[x[:, 2] > 0, 4].mean()), 4), "swap_sell": round(float(x[x[:, 2] < 0, 4].mean()), 4),
+           "one_at_a_time": f(one), "with_swap": f(al, net), "one_with_swap": f(one, net), "one_with_swap_recent5": f(one & (yr >= 2022), net), "one_with_swap_2018on": f(one & (yr >= 2018), net),
+           "score_one_with_swap": dsr(one, net), "pairs": {s: f(one & (x[:, 1] == i), net) for i, s in enumerate(SYMS)},
+           "hours": {"9-15": f(one & ses(9, 15), net), "15-21": f(one & ses(15, 21), net), "21-24": f(one & ses(21, 24), net), "0-6": f(one & ses(0, 6), net)},
+           "gross_cost_break_even_pips": round(float(net[one].mean() / (SLIP / x[one, 8]).mean() * SLIP), 2)}
+    print("[点検]", json.dumps(out, ensure_ascii=False))
+    return out
+
+
 def main(cmd, *a):
     if cmd == "bars":
         import dukascopy
@@ -230,6 +279,11 @@ def main(cmd, *a):
         for y in YEARS:
             np.save(f"t_{a[1]}_{y}.npy", app_year(z, a[1], y))
         np.save(f"b_{a[1]}.npy", z[z[:, 0] >= year_ms(YEARS[0]), 2])
+    elif cmd == "explain":
+        import fx_signal as F, backtest as B
+        with open(B.OUT, encoding="utf-8") as f:
+            bt = json.load(f)
+        bt["scene_study"]["after"] = explain(a[0]); F.write_json(B.OUT, bt)
     elif cmd == "merge":
         import fx_signal as F, backtest as B
         T, base_ = {}, {}
