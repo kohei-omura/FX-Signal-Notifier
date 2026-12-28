@@ -1,23 +1,35 @@
 {
   "rule": "五十日でない日本の営業日、08:00 JST にドル円を買い 09:55 JST に売る（engine/fix_effects.py F1 と同じ）。real=08:00の買値で買い09:55の売値で売ったpips、bid=売値どうしの差−0.2銭。通知・売買はしない",
   "start": "2026-12-28",
-  "rows": [],
+  "rows": [
+    {
+      "date": "2026-12-28",
+      "ask_in": 161.981,
+      "bid_in": 161.814,
+      "ask_out": 161.911,
+      "bid_out": 161.906,
+      "real": -7.5,
+      "bid": 9.0,
+      "spread_in": 16.7,
+      "spread_out": 0.5
+    }
+  ],
   "missing": [],
   "summary": {
     "real": {
-      "n": 0,
-      "avg": null
+      "n": 1,
+      "avg": -7.5
     },
     "bid": {
-      "n": 0,
-      "avg": null
+      "n": 1,
+      "avg": 9.0
     },
-    "spread_in_avg": null,
+    "spread_in_avg": 16.7,
     "backtest_avg": 0.632,
     "backtest_ci": [
       0.055,
       1.209
     ]
   },
-  "generated_at": "2026-12-27 22:26 JST"
+  "generated_at": "2026-12-28 17:21 JST"
 }
