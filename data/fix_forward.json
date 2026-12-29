@@ -12,24 +12,43 @@
       "bid": 9.0,
       "spread_in": 16.7,
       "spread_out": 0.5
+    },
+    {
+      "date": "2026-12-29",
+      "ask_in": 162.806,
+      "bid_in": 162.638,
+      "ask_out": 162.667,
+      "bid_out": 162.662,
+      "real": -14.4,
+      "bid": 2.2,
+      "spread_in": 16.8,
+      "spread_out": 0.5
     }
   ],
   "missing": [],
   "summary": {
     "real": {
-      "n": 1,
-      "avg": -7.5
+      "n": 2,
+      "avg": -10.95,
+      "ci_lo": -17.712,
+      "ci_hi": -4.188,
+      "winrate": 0,
+      "total": -21.9
     },
     "bid": {
-      "n": 1,
-      "avg": 9.0
+      "n": 2,
+      "avg": 5.6,
+      "ci_lo": -1.064,
+      "ci_hi": 12.264,
+      "winrate": 100,
+      "total": 11.2
     },
-    "spread_in_avg": 16.7,
+    "spread_in_avg": 16.75,
     "backtest_avg": 0.632,
     "backtest_ci": [
       0.055,
       1.209
     ]
   },
-  "generated_at": "2026-12-28 17:21 JST"
+  "generated_at": "2026-12-29 17:27 JST"
 }
