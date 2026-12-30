@@ -1,96 +1,6 @@
 {
- "updated": "2026-12-30T14:00:35+09:00",
+ "updated": "2026-12-30T19:13:35+09:00",
  "closes": {
-  "1790344736314|GBP_JPY|short": {
-   "result": "sl",
-   "R": -1.0,
-   "bars": 2,
-   "held_min": 30,
-   "fill": 208.101,
-   "exit": 208.389,
-   "closed": 1790346600000,
-   "src": "server",
-   "mode": "day",
-   "sym": "GBP_JPY",
-   "side": "short",
-   "policies": {
-    "tp_sl": -1.0312,
-    "advice": -1.0312,
-    "advice_watch": -1.0312
-   }
-  },
-  "1790345680097|EUR_JPY|short": {
-   "result": "sl",
-   "R": -1.0,
-   "bars": 37,
-   "held_min": 555,
-   "fill": 179.261,
-   "exit": 179.506,
-   "closed": 1790555400000,
-   "src": "server",
-   "mode": "day",
-   "sym": "EUR_JPY",
-   "side": "short",
-   "policies": {
-    "tp_sl": -1.0327,
-    "advice": -0.1796,
-    "advice_watch": 0.0286
-   }
-  },
-  "1790607142724|USD_JPY|short": {
-   "result": "sl",
-   "R": -1.0,
-   "bars": 76,
-   "held_min": 1140,
-   "fill": 157.379,
-   "exit": 157.657,
-   "closed": 1790676000000,
-   "src": "server",
-   "mode": "mtf",
-   "sym": "USD_JPY",
-   "side": "short",
-   "policies": {
-    "tp_sl": -1.018,
-    "advice": 0.2518,
-    "advice_watch": 0.0899
-   }
-  },
-  "1790762546391|GBP_JPY|long": {
-   "result": "sl",
-   "R": -1.0393,
-   "bars": 15,
-   "held_min": 225,
-   "fill": 208.477,
-   "exit": 208.239,
-   "closed": 1790776800000,
-   "src": "server",
-   "mode": "day",
-   "sym": "GBP_JPY",
-   "side": "long",
-   "policies": {
-    "tp_sl": -1.0393,
-    "advice": -1.0393,
-    "advice_watch": 0.9127
-   }
-  },
-  "1790826999940|USD_JPY|long": {
-   "result": "tp",
-   "R": 1.5528,
-   "bars": 5,
-   "held_min": 75,
-   "fill": 158.139,
-   "exit": 158.33,
-   "closed": 1790831700000,
-   "src": "server",
-   "mode": "day",
-   "sym": "USD_JPY",
-   "side": "long",
-   "policies": {
-    "tp_sl": 1.5593,
-    "advice": 1.5593,
-    "advice_watch": 0.7073
-   }
-  },
   "1790826999947|EUR_JPY|long": {
    "result": "sl",
    "R": -1.0397,
@@ -5355,6 +5265,24 @@
     "tp_sl": -1.0195,
     "advice": 0.4687,
     "advice_watch": 0.5508
+   }
+  },
+  "1798602597247|EUR_JPY|short": {
+   "result": "tp",
+   "R": 1.7974,
+   "bars": 4,
+   "held_min": 240,
+   "fill": 172.895,
+   "exit": 172.345,
+   "closed": 1798609500000,
+   "src": "server",
+   "mode": "swing",
+   "sym": "EUR_JPY",
+   "side": "short",
+   "policies": {
+    "tp_sl": 1.7837,
+    "advice": 1.7837,
+    "advice_watch": 0.219
    }
   }
  }
