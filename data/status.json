@@ -9,7 +9,7 @@
     "side_cap_yen": 2182,
     "side_cap_pct": 3.0
   },
-  "generated_at": "2026-12-31 09:45 JST",
+  "generated_at": "2026-12-31 09:50 JST",
   "market_open": true,
   "mode": "mtf",
   "blackout": false,
@@ -681,10 +681,10 @@
     "stop": 30.0,
     "tp": 50,
     "units": 4000,
-    "ask": 162.357,
+    "ask": 162.351,
     "equity": 72725,
-    "sl_now": 162.057,
-    "tp_now": 162.857,
+    "sl_now": 162.051,
+    "tp_now": 162.851,
     "max_loss_yen": 1200,
     "avg_pips": 2.567,
     "risk_pct": 2.0,
@@ -699,9 +699,9 @@
     ]
   },
   "margin": {
-    "pct": 267.7,
-    "need_yen": 27538,
-    "value_yen": 73713,
+    "pct": 267.8,
+    "need_yen": 27536,
+    "value_yen": 73749,
     "carry_need": 0,
     "dup": false,
     "keep_ratio": 1.0,
@@ -719,23 +719,23 @@
   "pairs": [
     {
       "symbol": "USD_JPY",
-      "bid": 162.352,
-      "ask": 162.357,
-      "rsi": 48.6,
+      "bid": 162.346,
+      "ask": 162.351,
+      "rsi": 47.9,
       "adx": 13.7,
-      "ema_f": 162.366,
-      "ema_s": 162.359,
-      "atr": 0.0495,
-      "tp_pips": 15.5,
-      "sl_pips": 9.7,
-      "score": 0.104,
-      "tech": 0.034,
+      "ema_f": 162.365,
+      "ema_s": 162.358,
+      "atr": 0.0506,
+      "tp_pips": 15.8,
+      "sl_pips": 9.9,
+      "score": 0.089,
+      "tech": 0.016,
       "fund": 0.5,
       "signal": null,
       "bias": "対象外（上位足が揃っていない）",
       "reasons": [
         "手法:様子見",
-        "RSI49",
+        "RSI48",
         "ADX14(弱)"
       ],
       "closes": [
@@ -798,7 +798,7 @@
         162.417,
         162.361,
         162.353,
-        162.351
+        162.346
       ],
       "ema_f_series": [
         162.466,
@@ -860,7 +860,7 @@
         162.378,
         162.375,
         162.37,
-        162.366
+        162.365
       ],
       "ema_s_series": [
         162.495,
@@ -922,11 +922,11 @@
         162.36,
         162.36,
         162.359,
-        162.359
+        162.358
       ],
       "blackout": false,
-      "cost_r": 0.052,
-      "cost_r_base": 0.021,
+      "cost_r": 0.051,
+      "cost_r_base": 0.02,
       "spread": {
         "pips": 0.5,
         "base": 0.5,
@@ -1057,7 +1057,7 @@
       "hold_sl_min": 105,
       "tp_winrate": 50,
       "stats_n": 22,
-      "stats_ts": 1798674340,
+      "stats_ts": 1798678243,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1141,24 +1141,24 @@
     },
     {
       "symbol": "EUR_JPY",
-      "bid": 172.109,
-      "ask": 172.114,
-      "rsi": 48.9,
+      "bid": 172.1,
+      "ask": 172.105,
+      "rsi": 47.7,
       "adx": 19.5,
-      "ema_f": 172.099,
-      "ema_s": 172.104,
-      "atr": 0.0513,
-      "tp_pips": 16.0,
-      "sl_pips": 10.0,
-      "score": 0.16,
-      "tech": 0.118,
+      "ema_f": 172.097,
+      "ema_s": 172.103,
+      "atr": 0.0525,
+      "tp_pips": 16.4,
+      "sl_pips": 10.2,
+      "score": 0.124,
+      "tech": 0.075,
       "fund": 0.4,
       "signal": null,
-      "bias": "戻り待ち RSI48.9→60以上で売り",
+      "bias": "戻り待ち RSI47.7→60以上で売り",
       "reasons": [
         "手法:様子見",
         "MACDヒスト+",
-        "RSI49",
+        "RSI48",
         "ADX19(弱)"
       ],
       "closes": [
@@ -1221,7 +1221,7 @@
         172.121,
         172.08,
         172.113,
-        172.109
+        172.1
       ],
       "ema_f_series": [
         172.428,
@@ -1283,7 +1283,7 @@
         172.096,
         172.093,
         172.097,
-        172.099
+        172.097
       ],
       "ema_s_series": [
         172.528,
@@ -1345,11 +1345,11 @@
         172.105,
         172.102,
         172.103,
-        172.104
+        172.103
       ],
       "blackout": false,
-      "cost_r": 0.05,
-      "cost_r_base": 0.04,
+      "cost_r": 0.049,
+      "cost_r_base": 0.039,
       "spread": {
         "pips": 0.5,
         "base": 0.5,
@@ -1471,7 +1471,7 @@
       "hold_sl_min": 165,
       "tp_winrate": 29,
       "stats_n": 17,
-      "stats_ts": 1798674339,
+      "stats_ts": 1798678243,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1554,28 +1554,29 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 11.1
+        "gap_now": 12.3
       }
     },
     {
       "symbol": "GBP_JPY",
-      "bid": 206.207,
-      "ask": 206.216,
-      "rsi": 44.2,
+      "bid": 206.183,
+      "ask": 206.192,
+      "rsi": 41.9,
       "adx": 22.5,
-      "ema_f": 206.218,
-      "ema_s": 206.231,
-      "atr": 0.0696,
-      "tp_pips": 21.7,
-      "sl_pips": 13.6,
-      "score": 0.049,
-      "tech": -0.031,
+      "ema_f": 206.214,
+      "ema_s": 206.229,
+      "atr": 0.0718,
+      "tp_pips": 22.4,
+      "sl_pips": 14.0,
+      "score": -0.01,
+      "tech": -0.101,
       "fund": 0.5,
       "signal": null,
-      "bias": "戻り待ち RSI44.2→60以上で売り",
+      "bias": "戻り待ち RSI41.9→60以上で売り",
       "reasons": [
         "手法:様子見",
-        "RSI44",
+        "EMA下(9vs21)",
+        "RSI42",
         "ADX23(弱)"
       ],
       "closes": [
@@ -1638,7 +1639,7 @@
         206.25,
         206.191,
         206.209,
-        206.205
+        206.183
       ],
       "ema_f_series": [
         206.545,
@@ -1700,7 +1701,7 @@
         206.233,
         206.224,
         206.221,
-        206.218
+        206.214
       ],
       "ema_s_series": [
         206.658,
@@ -1762,11 +1763,11 @@
         206.241,
         206.237,
         206.234,
-        206.231
+        206.229
       ],
       "blackout": false,
-      "cost_r": 0.066,
-      "cost_r_base": 0.066,
+      "cost_r": 0.064,
+      "cost_r_base": 0.064,
       "spread": {
         "pips": 0.9,
         "base": 0.9,
@@ -1863,6 +1864,15 @@
         "bars": 4,
         "bar_min": 15,
         "need_r": 1.0,
+        "stretch": {
+          "band": "逆張り(-0.3ATR〜)",
+          "n": 708,
+          "fast_rate": 21,
+          "mfe": 0.672,
+          "avg_r": 0.044,
+          "ci_lo": -0.043,
+          "ci_hi": 0.131
+        },
         "adx": {
           "band": "弱(20〜25)",
           "n": 183,
@@ -1888,7 +1898,7 @@
       "hold_sl_min": 172,
       "tp_winrate": 33,
       "stats_n": 15,
-      "stats_ts": 1798674340,
+      "stats_ts": 1798678243,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -1964,29 +1974,30 @@
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 15.8
+        "gap_now": 18.1
       }
     },
     {
       "symbol": "AUD_JPY",
-      "bid": 105.112,
-      "ask": 105.119,
-      "rsi": 54.7,
-      "adx": 10.9,
-      "ema_f": 105.09,
-      "ema_s": 105.081,
-      "atr": 0.0467,
-      "tp_pips": 14.6,
-      "sl_pips": 9.1,
-      "score": 0.23,
-      "tech": 0.2,
+      "bid": 105.118,
+      "ask": 105.125,
+      "rsi": 55.9,
+      "adx": 11.0,
+      "ema_f": 105.091,
+      "ema_s": 105.082,
+      "atr": 0.0479,
+      "tp_pips": 14.9,
+      "sl_pips": 9.3,
+      "score": 0.261,
+      "tech": 0.237,
       "fund": 0.4,
       "signal": null,
-      "bias": "戻り待ち RSI54.7→60以上で売り",
+      "bias": "戻り待ち RSI55.9→60以上で売り",
       "reasons": [
         "手法:様子見",
+        "EMA上(9vs21)",
         "MACDヒスト+",
-        "RSI55",
+        "RSI56",
         "ADX11(弱)"
       ],
       "closes": [
@@ -2049,7 +2060,7 @@
         105.101,
         105.083,
         105.113,
-        105.111
+        105.118
       ],
       "ema_f_series": [
         105.311,
@@ -2111,7 +2122,7 @@
         105.077,
         105.078,
         105.085,
-        105.09
+        105.091
       ],
       "ema_s_series": [
         105.381,
@@ -2173,11 +2184,11 @@
         105.074,
         105.075,
         105.078,
-        105.081
+        105.082
       ],
       "blackout": false,
-      "cost_r": 0.077,
-      "cost_r_base": 0.055,
+      "cost_r": 0.075,
+      "cost_r_base": 0.054,
       "spread": {
         "pips": 0.7,
         "base": 0.7,
@@ -2290,7 +2301,7 @@
       "hold_sl_min": 75,
       "tp_winrate": 47,
       "stats_n": 19,
-      "stats_ts": 1798674340,
+      "stats_ts": 1798678243,
       "stats_mode": "mtf",
       "policies": {
         "tp_sl": {
@@ -2366,14 +2377,14 @@
         }
       },
       "near": {
-        "best": 4.6,
-        "at": "09:15",
+        "best": 4.1,
+        "at": "09:50",
         "fired": 0,
-        "now": 55.4,
+        "now": 55.9,
         "need": 60,
         "label": "RSI",
         "way": "上",
-        "gap_now": 5.3
+        "gap_now": 4.1
       }
     }
   ],
@@ -2384,16 +2395,16 @@
       "side": "short",
       "entry": 172.361,
       "lot": 4000.0,
-      "current": 172.114,
-      "pips": 24.7,
-      "yen": 988,
+      "current": 172.105,
+      "pips": 25.6,
+      "yen": 1024,
       "tp_price": 171.726,
       "sl_price": 172.714,
       "adv_level": "watch",
       "adv_label": "🟡 利確検討",
-      "adv_reason": "シグナル弱化(テクニカル-0.43/新規基準0.45未満)",
+      "adv_reason": "シグナル弱化(テクニカル-0.44/新規基準0.45未満)",
       "mfe": 172.064,
-      "profit_atr": 1.61,
+      "profit_atr": 1.67,
       "mode": "swing",
       "basis": null,
       "basis_label": null,
