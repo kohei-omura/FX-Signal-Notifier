@@ -2423,7 +2423,7 @@
   ],
   "closed_positions": [],
   "degraded": true,
-  "degraded_at": "2027-01-02 10:51 JST",
+  "degraded_at": "2027-01-02 10:56 JST",
   "warnings": [
     {
       "tag": "api:/ticker",
@@ -2438,6 +2438,10 @@
       "msg": "API連続失敗5回。以降は再試行を打ち切って早く抜ける"
     },
     {
+      "tag": "ohlc:EUR_JPY",
+      "msg": "EUR_JPY のローソク足が取得できませんでした"
+    },
+    {
       "tag": "ohlc:USD_JPY",
       "msg": "USD_JPY のローソク足が取得できませんでした"
     },
@@ -2448,10 +2452,6 @@
     {
       "tag": "ohlc:GBP_JPY",
       "msg": "GBP_JPY のローソク足が取得できませんでした"
-    },
-    {
-      "tag": "ohlc:EUR_JPY",
-      "msg": "EUR_JPY のローソク足が取得できませんでした"
     },
     {
       "tag": "mtf:1hour",
